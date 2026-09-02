@@ -15,9 +15,13 @@ import EditVehicleModal from '../components/modals/EditVehicleModal';
 import ConfirmDeleteModal from '../components/modals/ConfirmDeleteModal';
 import BaseModal from '../components/common/BaseModal';
 import Pagination from '../components/common/Pagination';
+import SearchableSelect, { SearchableSelectOption } from '../components/common/SearchableSelect';
+import { useToast } from '../context/ToastContext';
 import {
   validateEcuadorianLicensePlate,
   formatEcuadorianLicensePlate,
+  validateVehicleText,
+  validateVehicleYear,
 } from '../utils/validators';
 
 export interface VehicleRecord extends Vehicle {
@@ -36,7 +40,15 @@ const INITIAL_VEHICLES: VehicleRecord[] = [
   { id: 'v-005', license_plate: 'GSK-1190', brand: 'Nissan', model: 'Frontier PRO-4X', status: 'RENTED', is_active: true, year: 2023, fuel_type: 'Diésel' },
 ];
 
+const fuelOptions: SearchableSelectOption[] = [
+  { value: 'Diésel', label: 'Diésel', keywords: ['diesel', 'combustible', 'petroleo'] },
+  { value: 'Gasolina', label: 'Gasolina', keywords: ['gasolina', 'super', 'extra', 'ecopais'] },
+  { value: 'Híbrido', label: 'Híbrido', keywords: ['hibrido', 'hev', 'phev'] },
+  { value: 'Eléctrico', label: 'Eléctrico', keywords: ['electrico', 'ev', 'bateria'] },
+];
+
 export const VehiclesPage: React.FC = () => {
+  const { showToast } = useToast();
   const [vehicles, setVehicles] = useState<VehicleRecord[]>(INITIAL_VEHICLES);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'AVAILABLE' | 'RENTED' | 'MAINTENANCE'>('ALL');
@@ -46,19 +58,26 @@ export const VehiclesPage: React.FC = () => {
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [deletingVehicle, setDeletingVehicle] = useState<VehicleRecord | null>(null);
 
-  // Form State
-  const [formData, setFormData] = useState({
+  // Form State without preloaded values
+  const [formData, setFormData] = useState<{
+    license_plate: string;
+    brand: string;
+    model: string;
+    year: string | number;
+    fuel_type: string;
+  }>({
     license_plate: '',
     brand: '',
     model: '',
-    year: 2024,
-    fuel_type: 'Diésel',
+    year: '',
+    fuel_type: '',
   });
 
   const [touched, setTouched] = useState({
     license_plate: false,
     brand: false,
     model: false,
+    year: false,
   });
 
   const [hasSubmitted, setHasSubmitted] = useState(false);
@@ -106,24 +125,59 @@ export const VehiclesPage: React.FC = () => {
     currentPage * PAGE_SIZE
   );
 
-  // Validations
+  // Real-time Validations
   const plateValidation = validateEcuadorianLicensePlate(formData.license_plate);
+  const brandValidation = validateVehicleText(formData.brand, 'La marca');
+  const modelValidation = validateVehicleText(formData.model, 'El modelo');
+  const yearValidation = validateVehicleYear(formData.year);
+
+  // Field Data Presence Checks
   const hasPlateData = formData.license_plate.trim().length > 0;
+  const hasBrandData = formData.brand.trim().length > 0;
+  const hasModelData = formData.model.trim().length > 0;
+  const hasYearData = String(formData.year).trim().length > 0;
+
+  // Validation Display Flags
   const showPlateError = !plateValidation.isValid && ((touched.license_plate && hasPlateData) || hasSubmitted);
   const showPlateSuccess = plateValidation.isValid && hasPlateData;
 
+  const showBrandError = !brandValidation.isValid && ((touched.brand && hasBrandData) || hasSubmitted);
+  const showBrandSuccess = brandValidation.isValid && hasBrandData;
+
+  const showModelError = !modelValidation.isValid && ((touched.model && hasModelData) || hasSubmitted);
+  const showModelSuccess = modelValidation.isValid && hasModelData;
+
+  const showYearError = !yearValidation.isValid && ((touched.year && hasYearData) || hasSubmitted);
+  const showYearSuccess = yearValidation.isValid && hasYearData;
+
   const isFormValid =
     plateValidation.isValid &&
-    formData.brand.trim().length >= 2 &&
-    formData.model.trim().length >= 2;
+    brandValidation.isValid &&
+    modelValidation.isValid &&
+    yearValidation.isValid &&
+    formData.fuel_type.trim().length > 0;
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     setHasSubmitted(true);
 
-    if (!isFormValid) return;
+    if (!isFormValid) {
+      if (!formData.fuel_type) {
+        showToast('Debes seleccionar un tipo de combustible.', 'warning', 4000);
+      }
+      return;
+    }
 
     const formattedPlate = formatEcuadorianLicensePlate(formData.license_plate);
+
+    // Duplicate Check
+    const duplicate = vehicles.some(
+      (v) => v.license_plate.replace(/[\s-]/g, '') === formattedPlate.replace(/[\s-]/g, '') && v.is_active !== false
+    );
+    if (duplicate) {
+      showToast(`Esta placa vehicular ya existe en la flota (${formattedPlate}).`, 'error', 5000);
+      return;
+    }
 
     const newVehicle: VehicleRecord = {
       id: `v-${Date.now().toString().slice(-4)}`,
@@ -137,17 +191,33 @@ export const VehiclesPage: React.FC = () => {
     };
 
     setVehicles([newVehicle, ...vehicles]);
-    setFormData({ license_plate: '', brand: '', model: '', year: 2024, fuel_type: 'Diésel' });
-    setTouched({ license_plate: false, brand: false, model: false });
+    setFormData({ license_plate: '', brand: '', model: '', year: '', fuel_type: '' });
+    setTouched({ license_plate: false, brand: false, model: false, year: false });
     setHasSubmitted(false);
     setIsRegisterOpen(false);
     setCurrentPage(1);
+    showToast(`Vehículo ${newVehicle.brand} ${newVehicle.model} (${newVehicle.license_plate}) incorporado exitosamente.`, 'success', 5000);
   };
 
   const handleSaveEdit = (updated: Vehicle) => {
-    setVehicles((prev) =>
-      prev.map((v) => (v.id === updated.id ? { ...v, ...updated } : v))
+    const formattedPlate = formatEcuadorianLicensePlate(updated.license_plate);
+
+    // Duplicate check on other vehicles
+    const duplicate = vehicles.some(
+      (v) =>
+        v.id !== updated.id &&
+        v.license_plate.replace(/[\s-]/g, '') === formattedPlate.replace(/[\s-]/g, '') &&
+        v.is_active !== false
     );
+    if (duplicate) {
+      showToast(`Ya existe otro vehículo registrado con la placa ${formattedPlate}.`, 'error', 5000);
+      return;
+    }
+
+    setVehicles((prev) =>
+      prev.map((v) => (v.id === updated.id ? { ...v, ...updated, license_plate: formattedPlate } : v))
+    );
+    showToast('Información del vehículo actualizada.', 'success', 4000);
   };
 
   const handleConfirmDelete = () => {
@@ -155,6 +225,7 @@ export const VehiclesPage: React.FC = () => {
       setVehicles((prev) =>
         prev.map((v) => (v.id === deletingVehicle.id ? { ...v, is_active: false } : v))
       );
+      showToast(`Vehículo ${deletingVehicle.brand} ${deletingVehicle.model} (${deletingVehicle.license_plate}) retirado de la flota.`, 'info', 4000);
       setDeletingVehicle(null);
     }
   };
@@ -193,8 +264,8 @@ export const VehiclesPage: React.FC = () => {
         <button
           type="button"
           onClick={() => {
-            setFormData({ license_plate: '', brand: '', model: '', year: 2024, fuel_type: 'Diésel' });
-            setTouched({ license_plate: false, brand: false, model: false });
+            setFormData({ license_plate: '', brand: '', model: '', year: '', fuel_type: '' });
+            setTouched({ license_plate: false, brand: false, model: false, year: false });
             setHasSubmitted(false);
             setIsRegisterOpen(true);
           }}
@@ -412,7 +483,7 @@ export const VehiclesPage: React.FC = () => {
           {/* License Plate with ANT validation */}
           <div>
             <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
-              Placa Vehicular (Ecuador - ANT)
+              Placa Vehicular
             </label>
             <div className="relative">
               <input
@@ -444,75 +515,158 @@ export const VehiclesPage: React.FC = () => {
             {showPlateError ? (
               <span className="flex items-center gap-1 text-[0.75rem] text-red-600 font-semibold mt-1 animate-in fade-in duration-100">
                 <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
-                {plateValidation.error || 'Formato de placa inválido (3 letras y 3-4 dígitos).'}
+                {plateValidation.error || 'Formato de placa inválido (3 letras y 4 dígitos).'}
               </span>
             ) : (
               <span className="block text-[0.75rem] text-slate-500 mt-1 font-medium">
-                Normativa ANT: 3 letras (inicial provincial) + 3 o 4 dígitos (Ej. GBA-4821).
+                Normativa ANT: 3 letras (inicial provincial) + 4 dígitos (Ej. GBA-4821).
               </span>
             )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
+            {/* Brand */}
             <div>
               <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
                 Marca
               </label>
-              <input
-                type="text"
-                required
-                placeholder="Toyota"
-                value={formData.brand}
-                onBlur={() => setTouched({ ...touched, brand: true })}
-                onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
-                className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
-              />
+              <div className="relative">
+                <input
+                  type="text"
+                  required
+                  placeholder="Toyota"
+                  maxLength={30}
+                  value={formData.brand}
+                  onBlur={() => setTouched({ ...touched, brand: true })}
+                  onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
+                  className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${
+                    showBrandSuccess
+                      ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
+                      : showBrandError
+                      ? 'border border-red-400 bg-red-50/30 focus:ring-2 focus:ring-red-500/20 focus:border-red-500'
+                      : 'border border-slate-200 bg-slate-50 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500'
+                  }`}
+                />
+                {showBrandSuccess && (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
+                {showBrandError && (
+                  <AlertCircle className="w-4 h-4 text-red-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
+              </div>
+              {showBrandError ? (
+                <span className="flex items-center gap-1 text-[0.725rem] text-red-600 font-semibold mt-1 animate-in fade-in duration-100">
+                  {brandValidation.error || 'Mínimo 2 letras.'}
+                </span>
+              ) : (
+                <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
+                  Marca comercial.
+                </span>
+              )}
             </div>
+
+            {/* Model */}
             <div>
               <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
                 Modelo
               </label>
-              <input
-                type="text"
-                required
-                placeholder="Hilux 4x4"
-                value={formData.model}
-                onBlur={() => setTouched({ ...touched, model: true })}
-                onChange={(e) => setFormData({ ...formData, model: e.target.value })}
-                className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
-              />
+              <div className="relative">
+                <input
+                  type="text"
+                  required
+                  placeholder="Hilux 4x4"
+                  maxLength={30}
+                  value={formData.model}
+                  onBlur={() => setTouched({ ...touched, model: true })}
+                  onChange={(e) => setFormData({ ...formData, model: e.target.value })}
+                  className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${
+                    showModelSuccess
+                      ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
+                      : showModelError
+                      ? 'border border-red-400 bg-red-50/30 focus:ring-2 focus:ring-red-500/20 focus:border-red-500'
+                      : 'border border-slate-200 bg-slate-50 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500'
+                  }`}
+                />
+                {showModelSuccess && (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
+                {showModelError && (
+                  <AlertCircle className="w-4 h-4 text-red-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
+              </div>
+              {showModelError ? (
+                <span className="flex items-center gap-1 text-[0.725rem] text-red-600 font-semibold mt-1 animate-in fade-in duration-100">
+                  {modelValidation.error || 'Mínimo 2 letras.'}
+                </span>
+              ) : (
+                <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
+                  Línea o versión.
+                </span>
+              )}
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
+            {/* Manufacturing Year (clean placeholder without prefilled fixed value) */}
             <div>
               <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
                 Año Fabricación
               </label>
-              <input
-                type="number"
-                required
-                min={2000}
-                max={2030}
-                value={formData.year}
-                onChange={(e) => setFormData({ ...formData, year: Number(e.target.value) })}
-                className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono text-slate-800"
-              />
+              <div className="relative">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  required
+                  placeholder="Ej. 2024"
+                  value={formData.year}
+                  onBlur={() => setTouched({ ...touched, year: true })}
+                  onChange={(e) => {
+                    const numeric = e.target.value.replace(/\D/g, '').slice(0, 4);
+                    setFormData({ ...formData, year: numeric });
+                  }}
+                  className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl font-mono text-slate-800 transition-all focus:outline-none ${
+                    showYearSuccess
+                      ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
+                      : showYearError
+                      ? 'border border-red-400 bg-red-50/30 focus:ring-2 focus:ring-red-500/20 focus:border-red-500'
+                      : 'border border-slate-200 bg-slate-50 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500'
+                  }`}
+                />
+                {showYearSuccess && (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
+                {showYearError && (
+                  <AlertCircle className="w-4 h-4 text-red-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
+              </div>
+              {showYearError ? (
+                <span className="flex items-center gap-1 text-[0.725rem] text-red-600 font-semibold mt-1 animate-in fade-in duration-100">
+                  {yearValidation.error || 'Año entre 2000 y 2030.'}
+                </span>
+              ) : (
+                <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
+                  Año (2000 a 2030).
+                </span>
+              )}
             </div>
+
+            {/* Custom Searchable Fuel Selector with Search Bar */}
             <div>
               <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
                 Combustible
               </label>
-              <select
+              <SearchableSelect
+                options={fuelOptions}
                 value={formData.fuel_type}
-                onChange={(e) => setFormData({ ...formData, fuel_type: e.target.value })}
-                className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 font-medium"
-              >
-                <option value="Gasolina">Gasolina</option>
-                <option value="Diésel">Diésel</option>
-                <option value="Híbrido">Híbrido</option>
-                <option value="Eléctrico">Eléctrico</option>
-              </select>
+                onChange={(val) => setFormData({ ...formData, fuel_type: val })}
+                placeholder="-- Seleccionar --"
+                searchPlaceholder="Buscar tipo..."
+                dropdownPosition="auto"
+              />
+              <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
+                Tipo de propulsión.
+              </span>
             </div>
           </div>
 

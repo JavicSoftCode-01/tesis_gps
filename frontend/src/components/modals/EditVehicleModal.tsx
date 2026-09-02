@@ -6,6 +6,7 @@ import SearchableSelect, { SearchableSelectOption } from '../common/SearchableSe
 import {
   validateEcuadorianLicensePlate,
   formatEcuadorianLicensePlate,
+  validateVehicleText,
 } from '../../utils/validators';
 
 interface EditVehicleModalProps {
@@ -52,11 +53,23 @@ export const EditVehicleModal: React.FC<EditVehicleModalProps> = ({
 
   const isRented = activeVehicle.status === 'RENTED';
 
-  // Plate Validation
+  // Validations
   const plateValidation = validateEcuadorianLicensePlate(licensePlate);
+  const brandValidation = validateVehicleText(brand, 'La marca');
+  const modelValidation = validateVehicleText(model, 'El modelo');
+
   const hasPlateData = licensePlate.trim().length > 0;
+  const hasBrandData = brand.trim().length > 0;
+  const hasModelData = model.trim().length > 0;
+
   const showPlateError = !plateValidation.isValid && ((touched.license_plate && hasPlateData) || hasSubmitted);
   const showPlateSuccess = plateValidation.isValid && hasPlateData;
+
+  const showBrandError = !brandValidation.isValid && ((touched.brand && hasBrandData) || hasSubmitted);
+  const showBrandSuccess = brandValidation.isValid && hasBrandData;
+
+  const showModelError = !modelValidation.isValid && ((touched.model && hasModelData) || hasSubmitted);
+  const showModelSuccess = modelValidation.isValid && hasModelData;
 
   const statusOptions: SearchableSelectOption[] = [
     {
@@ -85,7 +98,7 @@ export const EditVehicleModal: React.FC<EditVehicleModalProps> = ({
     e.preventDefault();
     setHasSubmitted(true);
 
-    if (!plateValidation.isValid || brand.trim().length < 2 || model.trim().length < 2) {
+    if (!plateValidation.isValid || !brandValidation.isValid || !modelValidation.isValid) {
       return;
     }
 
@@ -112,7 +125,7 @@ export const EditVehicleModal: React.FC<EditVehicleModalProps> = ({
         {/* License Plate */}
         <div>
           <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
-            Placa Vehicular (Ecuador - ANT)
+            Placa Vehicular
           </label>
           <div className="relative">
             <input
@@ -143,41 +156,92 @@ export const EditVehicleModal: React.FC<EditVehicleModalProps> = ({
           {showPlateError ? (
             <span className="flex items-center gap-1 text-[0.75rem] text-red-600 font-semibold mt-1 animate-in fade-in duration-100">
               <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
-              {plateValidation.error || 'Formato de placa inválido.'}
+              {plateValidation.error || 'Formato de placa inválido (3 letras y 4 dígitos).'}
             </span>
           ) : (
             <span className="block text-[0.75rem] text-slate-500 mt-1 font-medium">
-              Normativa ANT: 3 letras (inicial provincial) + 3 o 4 dígitos (Ej. GBA-4821).
+              Normativa ANT: 3 letras (inicial provincial) + 4 dígitos (Ej. GBA-4821).
             </span>
           )}
         </div>
 
         <div className="grid grid-cols-2 gap-3">
+          {/* Brand */}
           <div>
             <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
               Marca
             </label>
-            <input
-              type="text"
-              required
-              value={brand}
-              onBlur={() => setTouched({ ...touched, brand: true })}
-              onChange={(e) => setBrand(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
-            />
+            <div className="relative">
+              <input
+                type="text"
+                required
+                maxLength={30}
+                value={brand}
+                onBlur={() => setTouched({ ...touched, brand: true })}
+                onChange={(e) => setBrand(e.target.value)}
+                className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${
+                  showBrandSuccess
+                    ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
+                    : showBrandError
+                    ? 'border border-red-400 bg-red-50/30 focus:ring-2 focus:ring-red-500/20 focus:border-red-500'
+                    : 'border border-slate-200 bg-slate-50 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500'
+                }`}
+              />
+              {showBrandSuccess && (
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              )}
+              {showBrandError && (
+                <AlertCircle className="w-4 h-4 text-red-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              )}
+            </div>
+            {showBrandError ? (
+              <span className="flex items-center gap-1 text-[0.725rem] text-red-600 font-semibold mt-1 animate-in fade-in duration-100">
+                {brandValidation.error || 'Mínimo 2 letras.'}
+              </span>
+            ) : (
+              <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
+                Marca comercial.
+              </span>
+            )}
           </div>
+
+          {/* Model */}
           <div>
             <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
               Modelo
             </label>
-            <input
-              type="text"
-              required
-              value={model}
-              onBlur={() => setTouched({ ...touched, model: true })}
-              onChange={(e) => setModel(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
-            />
+            <div className="relative">
+              <input
+                type="text"
+                required
+                maxLength={30}
+                value={model}
+                onBlur={() => setTouched({ ...touched, model: true })}
+                onChange={(e) => setModel(e.target.value)}
+                className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${
+                  showModelSuccess
+                    ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
+                    : showModelError
+                    ? 'border border-red-400 bg-red-50/30 focus:ring-2 focus:ring-red-500/20 focus:border-red-500'
+                    : 'border border-slate-200 bg-slate-50 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500'
+                }`}
+              />
+              {showModelSuccess && (
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              )}
+              {showModelError && (
+                <AlertCircle className="w-4 h-4 text-red-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              )}
+            </div>
+            {showModelError ? (
+              <span className="flex items-center gap-1 text-[0.725rem] text-red-600 font-semibold mt-1 animate-in fade-in duration-100">
+                {modelValidation.error || 'Mínimo 2 letras.'}
+              </span>
+            ) : (
+              <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
+                Línea o versión.
+              </span>
+            )}
           </div>
         </div>
 

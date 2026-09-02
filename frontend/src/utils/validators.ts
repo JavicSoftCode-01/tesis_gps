@@ -92,6 +92,7 @@ export const validatePersonName = (name: string, fieldLabel: string = 'El nombre
     };
   }
 
+  // Regex strictly permitting letters, accented vowels, ñ, Ñ, ü, Ü, and spaces
   const nameRegex = /^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/;
   if (!nameRegex.test(trimmed)) {
     return {
@@ -100,6 +101,53 @@ export const validatePersonName = (name: string, fieldLabel: string = 'El nombre
     };
   }
 
+  return { isValid: true };
+};
+
+/**
+ * Validates vehicle text fields such as Brand or Model:
+ * - Length: 2 to 30 characters.
+ * - Allowed: Letters, numbers, spaces, and hyphens (e.g. 'Toyota', 'Hilux 4x4', 'D-Max').
+ */
+export const validateVehicleText = (value: string, fieldLabel: string = 'El campo'): ValidationResult => {
+  const trimmed = value.trim();
+
+  if (trimmed.length < 2) {
+    return {
+      isValid: false,
+      error: `${fieldLabel} debe contener al menos 2 caracteres.`,
+    };
+  }
+
+  if (trimmed.length > 30) {
+    return {
+      isValid: false,
+      error: `${fieldLabel} no puede superar los 30 caracteres.`,
+    };
+  }
+
+  const validRegex = /^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s\-\.\/]+$/;
+  if (!validRegex.test(trimmed)) {
+    return {
+      isValid: false,
+      error: `${fieldLabel} contiene caracteres no permitidos.`,
+    };
+  }
+
+  return { isValid: true };
+};
+
+/**
+ * Validates a vehicle manufacturing year (2000 to 2030).
+ */
+export const validateVehicleYear = (year: number | string): ValidationResult => {
+  const num = Number(year);
+  if (isNaN(num) || num < 2000 || num > 2030) {
+    return {
+      isValid: false,
+      error: 'El año debe ser un número válido entre 2000 y 2030.',
+    };
+  }
   return { isValid: true };
 };
 
@@ -119,6 +167,7 @@ export const validatePhoneNumber = (phone: string): ValidationResult => {
     };
   }
 
+  // Strip non-digits
   const rawDigits = trimmed.replace(/[^\d]/g, '');
 
   if (rawDigits.length !== 12) {

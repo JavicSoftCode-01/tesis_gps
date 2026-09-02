@@ -9,6 +9,7 @@ export interface BaseModalProps {
   icon?: React.ReactNode;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl';
   children: React.ReactNode;
+  scrollable?: boolean;
 }
 
 const MAX_WIDTH_MAP = {
@@ -28,6 +29,7 @@ export const BaseModal: React.FC<BaseModalProps> = ({
   icon,
   maxWidth = 'md',
   children,
+  scrollable = false,
 }) => {
   const [shouldRender, setShouldRender] = useState(isOpen);
   const [isAnimated, setIsAnimated] = useState(false);
@@ -79,7 +81,9 @@ export const BaseModal: React.FC<BaseModalProps> = ({
       {/* Modal Card Container: 300ms idénticos tanto al aparecer como al desaparecer */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`bg-white rounded-3xl ${widthClass} w-full p-6 shadow-2xl border border-slate-100 space-y-5 max-h-[90vh] flex flex-col transform transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        className={`bg-white rounded-3xl ${widthClass} w-full p-6 shadow-2xl border border-slate-100 space-y-5 flex flex-col transform transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          scrollable ? 'max-h-[90vh] overflow-y-auto custom-thin-scrollbar' : 'overflow-visible'
+        } ${
           isAnimated
             ? 'opacity-100 scale-100 translate-y-0'
             : 'opacity-0 scale-95 translate-y-2 pointer-events-none'
@@ -109,8 +113,8 @@ export const BaseModal: React.FC<BaseModalProps> = ({
           </button>
         </div>
 
-        {/* Dynamic Modal Content (Scrollable if content overflows viewport) */}
-        <div className="overflow-y-auto custom-thin-scrollbar flex-1 -mx-1 px-1">
+        {/* Dynamic Modal Content (overflow-visible to prevent popover clipping) */}
+        <div className={`flex-1 ${scrollable ? 'overflow-y-auto custom-thin-scrollbar -mx-1 px-1' : 'overflow-visible'}`}>
           {children}
         </div>
       </div>

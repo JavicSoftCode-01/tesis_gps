@@ -19,6 +19,7 @@ interface SearchableSelectProps {
   disabled?: boolean;
   className?: string;
   icon?: React.ElementType;
+  dropdownPosition?: 'bottom' | 'top' | 'auto';
 }
 
 export const SearchableSelect: React.FC<SearchableSelectProps> = ({
@@ -30,9 +31,11 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   disabled = false,
   className = '',
   icon: Icon,
+  dropdownPosition = 'auto',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [openUpwards, setOpenUpwards] = useState(dropdownPosition === 'top');
   const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -49,16 +52,29 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Focus search input on open
+  // Calculate opening direction dynamically if set to 'auto'
   useEffect(() => {
     if (isOpen) {
+      if (dropdownPosition === 'auto' && containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom;
+        // If less than 240px space below and more space above, open upwards
+        if (spaceBelow < 250 && rect.top > 250) {
+          setOpenUpwards(true);
+        } else {
+          setOpenUpwards(false);
+        }
+      } else {
+        setOpenUpwards(dropdownPosition === 'top');
+      }
+
       setTimeout(() => {
         searchInputRef.current?.focus();
       }, 50);
     } else {
       setSearchQuery('');
     }
-  }, [isOpen]);
+  }, [isOpen, dropdownPosition]);
 
   // Filter options based on query (checks label, sublabel, and custom keywords)
   const filteredOptions = options.filter((option) => {
@@ -75,6 +91,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   });
 
   const handleSelect = (option: SearchableSelectOption) => {
+    if (option.disabled) return;
     onChange(option.value);
     setIsOpen(false);
   };
@@ -86,7 +103,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
         type="button"
         disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
-        className={`w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between text-left transition-all duration-150 cursor-pointer ${
+        className={`w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between text-left transition-all duration-150 cursor-pointer ${
           isOpen
             ? 'ring-2 ring-blue-500/20 border-blue-500 bg-white shadow-xs'
             : 'hover:border-slate-300 hover:bg-slate-100/60'
@@ -119,7 +136,11 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
 
       {/* Dropdown Menu Container with Integrated Search Bar */}
       {isOpen && (
-        <div className="absolute top-full left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+        <div
+          className={`absolute left-0 right-0 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100 ${
+            openUpwards ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+          }`}
+        >
           {/* Integrated Search Bar */}
           <div className="p-2.5 border-b border-slate-100 bg-slate-50/80">
             <div className="relative flex items-center">
@@ -145,9 +166,9 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
           </div>
 
           {/* Options List with Thin Scrollbar */}
-          <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 custom-thin-scrollbar p-1">
+          <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 custom-thin-scrollbar p-1">
             {filteredOptions.length === 0 ? (
-              <div className="py-6 px-4 text-center text-slate-400 text-[0.85rem] font-medium">
+              <div className="py-5 px-4 text-center text-slate-400 text-[0.85rem] font-medium">
                 No se encontraron resultados para &quot;{searchQuery}&quot;
               </div>
             ) : (
@@ -157,12 +178,13 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                   <button
                     key={option.value}
                     type="button"
+                    disabled={option.disabled}
                     onClick={() => handleSelect(option)}
                     className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between text-left transition-colors cursor-pointer my-0.5 ${
                       isSelected
                         ? 'bg-blue-50 text-blue-950 font-semibold'
                         : 'hover:bg-slate-50 text-slate-700'
-                    }`}
+                    } ${option.disabled ? 'opacity-50 cursor-not-allowed bg-slate-50/50' : ''}`}
                   >
                     <div className="space-y-0.5 flex-1 pr-2">
                       <div className="font-bold text-slate-900 text-[0.9rem] flex items-center gap-2">
