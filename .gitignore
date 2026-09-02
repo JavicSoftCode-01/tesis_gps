@@ -1,0 +1,85 @@
+# ==============================================================================
+# Global Git Ignore - FleetTrack GPS Telemetry & AI Platform
+# ==============================================================================
+
+# Node.js & Dependencies
+node_modules/
+**/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+
+# Build & Output Artifacts
+dist/
+**/dist/
+build/
+**/build/
+out/
+.vite/
+**/.vite/
+*.tsbuildinfo
+
+# Environment & Secret Files (CRITICAL: NEVER COMMIT SECRETS)
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.env.local
+*.env.development.local
+*.env.test.local
+*.env.production.local
+
+# Databases & Local Data Persistence
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+**/prisma/*.db
+**/prisma/*.sqlite
+**/prisma/*.sqlite-journal
+**/prisma/migrations/dev.db
+
+# Python & Machine Learning Virtual Environments
+venv/
+**/venv/
+.venv/
+**/.venv/
+env/
+**/env/
+ENV/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.ipynb_checkpoints/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Machine Learning Large Datasets & Serialized Models (Optional/Configurable)
+# Uncomment if raw telemetry CSV datasets or models should be built via script:
+# machine_learning/data/*.csv
+
+# IDE & OS Metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+**/.idea/
+.vscode/
+**/.vscode/
+*.sublime-project
+*.sublime-workspace
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Temporary & Scratch Files
+tmp/
+temp/
+*.tmp
+*.bak

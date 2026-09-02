@@ -1,0 +1,69 @@
+// Prisma Schema for GPS Tracking & Telemetry System
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Client {
+  id          String   @id @default(uuid())
+  national_id String   @unique
+  first_name  String
+  last_name   String
+  phone       String
+  created_at  DateTime @default(now())
+
+  rentals Rental[]
+
+  @@map("clients")
+}
+
+model Vehicle {
+  id            String   @id @default(uuid())
+  license_plate String   @unique
+  brand         String
+  model         String
+  status        String   @default("AVAILABLE")
+
+  rentals Rental[]
+
+  @@map("vehicles")
+}
+
+model Rental {
+  id          String    @id @default(uuid())
+  client_id   String
+  vehicle_id  String
+  start_time  DateTime  @default(now())
+  end_time    DateTime?
+  status      String    @default("ACTIVE")
+  risk_score  Float?
+
+  client      Client    @relation(fields: [client_id], references: [id])
+  vehicle     Vehicle   @relation(fields: [vehicle_id], references: [id])
+  telemetries Telemetry[]
+
+  @@index([status, vehicle_id])
+  @@map("rentals")
+}
+
+model Telemetry {
+  id           String   @id @default(uuid())
+  rental_id    String
+  latitude     Float
+  longitude    Float
+  altitude     Float
+  speed        Float
+  acceleration Float
+  timestamp    DateTime @default(now())
+
+  rental Rental @relation(fields: [rental_id], references: [id])
+
+  @@index([rental_id])
+  @@index([timestamp])
+  @@map("telemetries")
+}

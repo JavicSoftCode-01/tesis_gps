@@ -1,0 +1,387 @@
+import React, { useState } from 'react';
+import {
+  UserPlus,
+  Search,
+  Phone,
+  CreditCard,
+  Pencil,
+  Trash2,
+  X,
+  ShieldCheck,
+  ShieldAlert,
+  AlertTriangle,
+} from 'lucide-react';
+import EditClientModal, { ExtendedClient } from '../components/modals/EditClientModal';
+import ConfirmDeleteModal from '../components/modals/ConfirmDeleteModal';
+
+export interface ExtendedClientRecord extends ExtendedClient {
+  high_risk_count?: number;
+  medium_risk_count?: number;
+}
+
+const INITIAL_CLIENTS: ExtendedClientRecord[] = [
+  {
+    id: 'c-001',
+    national_id: '0928374615',
+    first_name: 'Carlos',
+    last_name: 'Mendoza Ramos',
+    phone: '+593 98 472 8192',
+    is_active: true,
+    risk_level: 'Alto',
+    is_sanctioned: true,
+    high_risk_count: 1,
+    medium_risk_count: 0,
+  },
+  {
+    id: 'c-002',
+    national_id: '0912837465',
+    first_name: 'Andrea',
+    last_name: 'Vallejo Castro',
+    phone: '+593 99 123 4567',
+    is_active: true,
+    risk_level: 'Bajo',
+    is_sanctioned: false,
+    high_risk_count: 0,
+    medium_risk_count: 0,
+  },
+  {
+    id: 'c-003',
+    national_id: '1728394012',
+    first_name: 'Jorge',
+    last_name: 'Salazar Peña',
+    phone: '+593 97 888 1290',
+    is_active: true,
+    risk_level: 'Medio',
+    is_sanctioned: true,
+    high_risk_count: 0,
+    medium_risk_count: 2,
+  },
+  {
+    id: 'c-004',
+    national_id: '0956712349',
+    first_name: 'Paola',
+    last_name: 'Zambrano Mora',
+    phone: '+593 96 345 6789',
+    is_active: true,
+    risk_level: 'Medio',
+    is_sanctioned: false,
+    high_risk_count: 0,
+    medium_risk_count: 1,
+  },
+];
+
+export const ClientsPage: React.FC = () => {
+  const [clients, setClients] = useState<ExtendedClientRecord[]>(INITIAL_CLIENTS);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [isRegisterOpen, setIsRegisterOpen] = useState(false);
+  const [editingClient, setEditingClient] = useState<ExtendedClientRecord | null>(null);
+  const [deletingClient, setDeletingClient] = useState<ExtendedClientRecord | null>(null);
+  const [formData, setFormData] = useState({ national_id: '', first_name: '', last_name: '', phone: '' });
+
+  // Only active clients
+  const activeClients = clients.filter((c) => c.is_active !== false);
+
+  const filtered = activeClients.filter(
+    (c) =>
+      c.national_id.includes(searchTerm) ||
+      c.first_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      c.last_name.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.national_id || !formData.first_name || !formData.last_name || !formData.phone) return;
+
+    const newClient: ExtendedClientRecord = {
+      id: `c-${Date.now().toString().slice(-4)}`,
+      national_id: formData.national_id,
+      first_name: formData.first_name,
+      last_name: formData.last_name,
+      phone: formData.phone,
+      is_active: true,
+      risk_level: 'Bajo',
+      is_sanctioned: false,
+      high_risk_count: 0,
+      medium_risk_count: 0,
+    };
+
+    setClients([newClient, ...clients]);
+    setFormData({ national_id: '', first_name: '', last_name: '', phone: '' });
+    setIsRegisterOpen(false);
+  };
+
+  const handleSaveEdit = (updated: ExtendedClient) => {
+    setClients((prev) =>
+      prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c))
+    );
+  };
+
+  const handleConfirmDelete = () => {
+    if (deletingClient) {
+      setClients((prev) =>
+        prev.map((c) => (c.id === deletingClient.id ? { ...c, is_active: false } : c))
+      );
+      setDeletingClient(null);
+    }
+  };
+
+  const renderRiskBadge = (client: ExtendedClientRecord) => {
+    const highCount = client.high_risk_count ?? (client.risk_level === 'Alto' ? 1 : 0);
+    const medCount = client.medium_risk_count ?? (client.risk_level === 'Medio' ? 2 : 0);
+
+    if (client.is_sanctioned || highCount >= 1) {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[0.85rem] font-bold bg-red-50 text-red-700 border border-red-200 whitespace-nowrap">
+          <ShieldAlert className="w-4 h-4 stroke-[2.2]" /> DADO DE BAJA (1x Riesgo Alto)
+        </span>
+      );
+    }
+    if (medCount >= 2) {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[0.85rem] font-bold bg-red-50 text-red-700 border border-red-200 whitespace-nowrap">
+          <ShieldAlert className="w-4 h-4 stroke-[2.2]" /> DADO DE BAJA (2x Riesgo Medio)
+        </span>
+      );
+    }
+    if (medCount === 1 || client.risk_level === 'Medio') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[0.85rem] font-bold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
+          <AlertTriangle className="w-4 h-4 stroke-[2.2]" /> Advertencia (1/2 Riesgo Medio)
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[0.85rem] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+        <ShieldCheck className="w-4 h-4 stroke-[2.2]" /> Conductor Fiable
+      </span>
+    );
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-[1.2rem] font-extrabold text-slate-900 tracking-tight">Directorio de Conductores</h1>
+          <p className="text-[0.9rem] text-slate-500 mt-0.5">Gestión de clientes y calificación de conducta por IA</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setIsRegisterOpen(true)}
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[0.9rem] font-bold rounded-xl shadow-sm hover:shadow transition-all cursor-pointer"
+        >
+          <UserPlus className="w-4.5 h-4.5 stroke-[2.5]" />
+          Registrar Conductor
+        </button>
+      </div>
+
+      {/* Main Table Card */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+        {/* Search Toolbar */}
+        <div className="p-5 border-b border-slate-100 flex items-center justify-between gap-4 bg-slate-50/40">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4.5 h-4.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Buscar por cédula, nombre o apellido..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-11 pr-4 py-2.5 text-[0.9rem] bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800 placeholder:text-slate-400 font-medium"
+            />
+          </div>
+          <span className="text-[0.85rem] font-bold text-slate-500">{filtered.length} conductores activos</span>
+        </div>
+
+        {/* Table */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-[0.9rem] text-slate-600">
+            <thead className="bg-slate-50 text-[0.85rem] uppercase font-bold text-slate-500 border-b border-slate-100">
+              <tr>
+                <th className="px-6 py-4">Conductor</th>
+                <th className="px-6 py-4">Cédula / Identificación</th>
+                <th className="px-6 py-4">Teléfono</th>
+                <th className="px-6 py-4">Calificación de Riesgo IA</th>
+                <th className="px-6 py-4 text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-6 py-12 text-center text-slate-400 text-[0.9rem]">
+                    No se encontraron clientes que coincidan con la búsqueda.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((client) => (
+                  <tr key={client.id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-3.5">
+                        <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-600 to-cyan-500 text-white font-extrabold text-[0.955rem] flex items-center justify-center shadow-xs">
+                          {client.first_name[0]}{client.last_name[0]}
+                        </div>
+                        <div>
+                          <div className="font-bold text-slate-900 text-[0.955rem]">
+                            {client.first_name} {client.last_name}
+                          </div>
+                          <div className="text-[0.85rem] text-slate-400 font-medium">Cliente Registrado</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-2 font-mono font-bold text-slate-800 text-[0.85rem]">
+                        <CreditCard className="w-4.5 h-4.5 text-slate-400" />
+                        {client.national_id}
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-2 text-slate-700 text-[0.85rem] font-medium">
+                        <Phone className="w-4.5 h-4.5 text-slate-400" />
+                        {client.phone}
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">{renderRiskBadge(client)}</td>
+                    <td className="px-6 py-4 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        {/* Pencil Icon for Edit */}
+                        <button
+                          type="button"
+                          onClick={() => setEditingClient(client)}
+                          title="Editar Conductor"
+                          className="p-2.5 rounded-xl text-blue-600 bg-blue-50 hover:bg-blue-100 transition-colors cursor-pointer"
+                        >
+                          <Pencil className="w-4.5 h-4.5 stroke-[2.2]" />
+                        </button>
+                        {/* Trash Icon for Delete */}
+                        <button
+                          type="button"
+                          onClick={() => setDeletingClient(client)}
+                          title="Eliminar Conductor"
+                          className="p-2.5 rounded-xl text-red-600 bg-red-50 hover:bg-red-100 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4.5 h-4.5 stroke-[2.2]" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Register Modal */}
+      {isRegisterOpen && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <UserPlus className="w-5.5 h-5.5 stroke-[2]" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-[1.1rem]">Registrar Nuevo Conductor</h3>
+                  <p className="text-[0.85rem] text-slate-400">Ingresa la información personal y de contacto</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRegisterOpen(false)}
+                className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreate} className="space-y-4">
+              <div>
+                <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
+                  Cédula / Identificación
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ej. 0928374615"
+                  value={formData.national_id}
+                  onChange={(e) => setFormData({ ...formData, national_id: e.target.value })}
+                  className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono text-slate-800"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">Nombres</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Carlos"
+                    value={formData.first_name}
+                    onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
+                    className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">Apellidos</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Mendoza"
+                    value={formData.last_name}
+                    onChange={(e) => setFormData({ ...formData, last_name: e.target.value })}
+                    className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">Teléfono</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="+593 98 472 8192"
+                  value={formData.phone}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                  className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
+                />
+              </div>
+
+              <div className="pt-2 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsRegisterOpen(false)}
+                  className="flex-1 px-4 py-2.5 text-[0.9rem] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 px-4 py-2.5 text-[0.9rem] font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition-all cursor-pointer"
+                >
+                  Guardar Conductor
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Client Modal */}
+      <EditClientModal
+        isOpen={!!editingClient}
+        client={editingClient}
+        onClose={() => setEditingClient(null)}
+        onSave={handleSaveEdit}
+      />
+
+      {/* Reusable Confirm Delete Modal */}
+      <ConfirmDeleteModal
+        isOpen={!!deletingClient}
+        title="Eliminar Conductor"
+        itemName={deletingClient ? `${deletingClient.first_name} ${deletingClient.last_name}` : ''}
+        itemDetail={deletingClient ? `C.I: ${deletingClient.national_id}` : ''}
+        onClose={() => setDeletingClient(null)}
+        onConfirm={handleConfirmDelete}
+      />
+    </div>
+  );
+};
+
+export default ClientsPage;
