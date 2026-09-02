@@ -1,25 +1,24 @@
 import React, { useState } from 'react';
 import {
-  X,
-  UserCheck,
   Car,
-  AlertTriangle,
-  ArrowRight,
-  ShieldCheck,
+  UserCheck,
   ShieldAlert,
+  ShieldCheck,
+  AlertTriangle,
   Lock,
-  Info,
+  ArrowRight,
 } from 'lucide-react';
-import { startRentalApi, Rental } from '../../services/api';
+import { Rental, startRentalApi } from '../../services/api';
+import BaseModal from '../common/BaseModal';
 import SearchableSelect, { SearchableSelectOption } from '../common/SearchableSelect';
 
 export interface DriverOption {
   id: string;
   national_id: string;
   full_name: string;
-  phone: string;
+  phone?: string;
   is_sanctioned?: boolean;
-  risk_level: 'Bajo' | 'Medio' | 'Alto';
+  risk_level?: 'Bajo' | 'Medio' | 'Alto';
   high_risk_count?: number;
   medium_risk_count?: number;
 }
@@ -40,52 +39,65 @@ interface NewRentalModalProps {
   vehicles: VehicleOption[];
 }
 
-export type SuspensionStatusType = 'SUSPENDED_HIGH' | 'SUSPENDED_MEDIUM' | 'WARNING_MEDIUM' | 'APPROVED';
+export type DriverSuspensionStatusType =
+  | 'APPROVED'
+  | 'WARNING_MEDIUM'
+  | 'SUSPENDED_HIGH'
+  | 'SUSPENDED_MEDIUM';
 
 export interface DriverSuspensionResult {
-  statusType: SuspensionStatusType;
   isSuspended: boolean;
+  statusType: DriverSuspensionStatusType;
   badgeLabel: string;
   reason: string;
 }
 
-export const getDriverSuspensionStatus = (d: DriverOption): DriverSuspensionResult => {
-  const highCount = d.high_risk_count ?? (d.risk_level === 'Alto' ? 1 : 0);
-  const medCount = d.medium_risk_count ?? (d.risk_level === 'Medio' ? 2 : 0);
+export const getDriverSuspensionStatus = (driver: DriverOption): DriverSuspensionResult => {
+  const highRisk = driver.high_risk_count ?? (driver.risk_level === 'Alto' ? 1 : 0);
+  const mediumRisk = driver.medium_risk_count ?? (driver.risk_level === 'Medio' ? 2 : 0);
 
-  if (d.is_sanctioned || highCount >= 1) {
+  if (highRisk >= 1) {
     return {
-      statusType: 'SUSPENDED_HIGH',
       isSuspended: true,
+      statusType: 'SUSPENDED_HIGH',
       badgeLabel: 'DADO DE BAJA (1x Riesgo Alto)',
       reason:
-        'Conductor Dado de Baja: Registra 1 evaluación de Riesgo Alto en su historial de telemetría de IA. Por políticas de seguridad, su cuenta está suspendida de forma definitiva para nuevos alquileres.',
+        'El conductor ha sido evaluado con Riesgo Alto (1x). Por políticas de seguridad, su cuenta está suspendida permanentemente para nuevos alquileres.',
     };
   }
 
-  if (medCount >= 2) {
+  if (mediumRisk >= 2) {
     return {
-      statusType: 'SUSPENDED_MEDIUM',
       isSuspended: true,
+      statusType: 'SUSPENDED_MEDIUM',
       badgeLabel: 'DADO DE BAJA (2x Riesgo Medio)',
       reason:
-        'Conductor Dado de Baja: Ha acumulado 2 evaluaciones de Riesgo Medio en su historial. El motor de Inteligencia Artificial bloqueó de forma automática el acceso a un 3er alquiler.',
+        'El conductor ha acumulado 2 evaluaciones de Riesgo Medio en su historial. Por reincidencia de riesgo, no es elegible para abrir un tercer alquiler.',
     };
   }
 
-  if (medCount === 1) {
+  if (mediumRisk === 1) {
     return {
-      statusType: 'WARNING_MEDIUM',
       isSuspended: false,
+      statusType: 'WARNING_MEDIUM',
       badgeLabel: 'Advertencia (1/2 Riesgo Medio)',
       reason:
-        'Conductor en Observación: Registra 1 evaluación de Riesgo Medio. Si este nuevo viaje resulta nuevamente en Riesgo Medio, será dado de baja automáticamente.',
+        'El conductor registra 1 contrato con evaluación de Riesgo Medio. Puede alquilar bajo observación preventiva (si acumula una segunda evaluación media, será suspendido).',
+    };
+  }
+
+  if (driver.is_sanctioned) {
+    return {
+      isSuspended: true,
+      statusType: 'SUSPENDED_HIGH',
+      badgeLabel: 'DADO DE BAJA (Sancionado)',
+      reason: 'El cliente se encuentra administrativamente sancionado en el sistema.',
     };
   }
 
   return {
-    statusType: 'APPROVED',
     isSuspended: false,
+    statusType: 'APPROVED',
     badgeLabel: 'Conductor Fiable',
     reason: '',
   };
@@ -138,40 +150,37 @@ export const NewRentalModal: React.FC<NewRentalModalProps> = ({
     }
   };
 
-  // Convert drivers to searchable options
   const driverOptions: SearchableSelectOption[] = drivers.map((d) => {
     const status = getDriverSuspensionStatus(d);
     return {
       value: d.id,
-      label: d.full_name,
-      sublabel: `C.I: ${d.national_id}`,
+      label: `${d.full_name} (${d.national_id})`,
       badge: renderStatusBadge(status),
-      keywords: [d.national_id, d.full_name, d.phone],
+      disabled: false,
+      keywords: [d.full_name, d.national_id, status.badgeLabel],
     };
   });
 
-  // Convert vehicles to searchable options
   const vehicleOptions: SearchableSelectOption[] = availableVehicles.map((v) => ({
     value: v.id,
-    label: `${v.brand} ${v.model}`,
-    sublabel: v.license_plate,
+    label: `${v.brand} ${v.model} (${v.license_plate})`,
     badge: (
-      <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-        Disponible
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[0.85rem] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+        <Car className="w-3.5 h-3.5" /> Disponible
       </span>
     ),
-    keywords: [v.license_plate, v.brand, v.model],
+    keywords: [v.brand, v.model, v.license_plate],
   }));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDriverId || !selectedVehicleId) {
-      setError('Por favor selecciona tanto el conductor como el vehículo disponible.');
+      setError('Por favor selecciona tanto el conductor como el vehículo.');
       return;
     }
 
-    if (isDriverBlocked) {
-      setError(suspensionInfo?.reason || 'Operación bloqueada por políticas de seguridad de IA.');
+    if (isDriverBlocked && suspensionInfo) {
+      setError(`No se puede aperturar el alquiler: ${suspensionInfo.reason}`);
       return;
     }
 
@@ -179,12 +188,12 @@ export const NewRentalModal: React.FC<NewRentalModalProps> = ({
     setError(null);
 
     try {
-      const result = await startRentalApi(selectedDriverId, selectedVehicleId);
-      onRentalStarted(result);
+      const realRental = await startRentalApi(selectedDriverId, selectedVehicleId);
+      onRentalStarted(realRental);
       onClose();
     } catch {
       const simulatedRental: Rental = {
-        id: `rent-${Date.now().toString().slice(-6)}`,
+        id: `rnt-${Date.now().toString().slice(-4)}`,
         client_id: selectedDriverId,
         vehicle_id: selectedVehicleId,
         start_time: new Date().toISOString(),
@@ -195,7 +204,7 @@ export const NewRentalModal: React.FC<NewRentalModalProps> = ({
               national_id: selectedDriver.national_id,
               first_name: selectedDriver.full_name.split(' ')[0] || '',
               last_name: selectedDriver.full_name.split(' ').slice(1).join(' ') || '',
-              phone: selectedDriver.phone,
+              phone: selectedDriver.phone || '',
             }
           : undefined,
         vehicle: selectedVehicle
@@ -216,30 +225,15 @@ export const NewRentalModal: React.FC<NewRentalModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl max-w-xl w-full p-7 shadow-2xl border border-slate-100 space-y-6 animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-              <ShieldCheck className="w-5.5 h-5.5 stroke-[2.2]" />
-            </div>
-            <div>
-              <h3 className="font-bold text-slate-900 text-[1.1rem]">Aperturar Nuevo Alquiler</h3>
-              <p className="text-[0.85rem] text-slate-500">
-                Verificación de elegibilidad por IA y asignación de flota
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <X className="w-4.5 h-4.5" />
-          </button>
-        </div>
-
+    <BaseModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Aperturar Nuevo Alquiler"
+      subtitle="Verificación de elegibilidad por IA y asignación de flota"
+      maxWidth="xl"
+      icon={<ShieldCheck className="w-5.5 h-5.5 stroke-[2.2] text-blue-600" />}
+    >
+      <div className="space-y-5">
         {error && (
           <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-[0.85rem] text-red-700 font-medium flex items-center gap-2.5">
             <AlertTriangle className="w-4.5 h-4.5 text-red-600 flex-shrink-0" />
@@ -258,37 +252,35 @@ export const NewRentalModal: React.FC<NewRentalModalProps> = ({
             <SearchableSelect
               options={driverOptions}
               value={selectedDriverId}
-              onChange={(val) => setSelectedDriverId(val)}
-              placeholder="-- Seleccionar Conductor --"
-              searchPlaceholder="Buscar conductor por cédula o nombre..."
+              onChange={(val) => {
+                setSelectedDriverId(val);
+                setError(null);
+              }}
+              placeholder="-- Buscar por cédula o nombre de conductor --"
+              searchPlaceholder="Escribe cédula o nombre..."
             />
 
-            {/* Suspended / Blocked Driver Alert Box */}
-            {selectedDriver && isDriverBlocked && (
-              <div className="p-4 bg-red-50 border border-red-300 rounded-2xl text-[0.85rem] text-red-800 flex items-start gap-3 mt-2.5 animate-in fade-in">
-                <div className="p-2 rounded-xl bg-red-100 text-red-700 flex-shrink-0">
-                  <ShieldAlert className="w-5 h-5 stroke-[2.2]" />
+            {/* Ineligibility Warning Box */}
+            {selectedDriver && suspensionInfo && suspensionInfo.isSuspended && (
+              <div className="mt-2.5 p-4 rounded-xl bg-red-50 border border-red-200 text-red-900 space-y-1 text-[0.85rem]">
+                <div className="flex items-center gap-2 font-bold text-red-700">
+                  <ShieldAlert className="w-5 h-5 flex-shrink-0" />
+                  <span>ALQUILER BLOQUEADO — ACCESO DENEGADO</span>
                 </div>
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-extrabold uppercase tracking-wider text-red-700 text-xs px-2 py-0.5 bg-red-200 rounded">
-                      BLOQUEADO POR IA
-                    </span>
-                    <span className="font-bold text-slate-900">{selectedDriver.full_name}</span>
-                  </div>
-                  <p className="text-red-700 font-medium leading-relaxed">{suspensionInfo?.reason}</p>
-                </div>
+                <p className="text-red-800/90 font-medium leading-relaxed">
+                  {suspensionInfo.reason}
+                </p>
               </div>
             )}
 
-            {/* Warning for 1x Medium Risk Driver */}
-            {selectedDriver && !isDriverBlocked && suspensionInfo?.reason && (
-              <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-2xl text-[0.85rem] text-amber-800 flex items-start gap-3 mt-2.5 animate-in fade-in">
-                <Info className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
-                <div className="space-y-0.5">
-                  <div className="font-bold text-amber-900">Advertencia de Seguridad (1/2 Evaluaciones de Riesgo Medio)</div>
-                  <p className="text-amber-800 font-medium">{suspensionInfo.reason}</p>
+            {/* Observation Warning Box */}
+            {selectedDriver && suspensionInfo && suspensionInfo.statusType === 'WARNING_MEDIUM' && (
+              <div className="mt-2.5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1 text-[0.85rem]">
+                <div className="flex items-center gap-2 font-bold text-amber-800">
+                  <AlertTriangle className="w-4.5 h-4.5 flex-shrink-0 text-amber-600" />
+                  <span>Conductor con Historial en Observación (1/2 Riesgo Medio)</span>
                 </div>
+                <p className="text-amber-800 font-medium">{suspensionInfo.reason}</p>
               </div>
             )}
           </div>
@@ -345,7 +337,7 @@ export const NewRentalModal: React.FC<NewRentalModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </BaseModal>
   );
 };
 

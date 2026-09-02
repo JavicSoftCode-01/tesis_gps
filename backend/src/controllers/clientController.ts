@@ -30,9 +30,26 @@ export const getClients = async (_req: Request, res: Response): Promise<void> =>
       orderBy: { created_at: 'desc' },
     });
 
+    // Ordenamiento por prioridad de riesgo: 1. Fiable -> 2. Advertencia (Medio) -> 3. Dado de baja (Alto)
+    const sorted = [...clients].sort((a, b) => {
+      const getClientRiskWeight = (c: typeof a) => {
+        const completed = c.rentals.filter((r) => r.status === 'COMPLETED');
+        const highCount = completed.filter((r) => (r.risk_score || 0) >= 70).length;
+        const medCount = completed.filter((r) => (r.risk_score || 0) >= 40 && (r.risk_score || 0) < 70).length;
+
+        if (highCount >= 1 || medCount >= 2) return 3; // Dado de baja (último)
+        if (medCount === 1) return 2; // Advertencia (intermedio)
+        return 1; // Fiable (primero)
+      };
+
+      const diff = getClientRiskWeight(a) - getClientRiskWeight(b);
+      if (diff !== 0) return diff;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+
     res.status(200).json({
       success: true,
-      data: clients,
+      data: sorted,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Error fetching clients';

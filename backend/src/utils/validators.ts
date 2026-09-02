@@ -2,7 +2,7 @@
  * Backend Validation Utilities
  * 
  * @author Backend Engineering Team
- * @description Validates Ecuadorian Module 10 identification, name constraints, and phone format.
+ * @description Validates Ecuadorian Module 10 identification, name constraints, phone format, and strict ANT Automobile License Plates.
  */
 
 export interface ValidationResult {
@@ -111,6 +111,67 @@ export const validatePhoneNumber = (phone: string): ValidationResult => {
     return {
       isValid: false,
       error: 'El número móvil debe iniciar con el dígito 9 después de +593.',
+    };
+  }
+
+  return { isValid: true };
+};
+
+export const ECUADOR_PROVINCE_CODES: Record<string, string> = {
+  A: 'Azuay',
+  B: 'Bolívar',
+  U: 'Cañar',
+  C: 'Carchi',
+  X: 'Cotopaxi',
+  H: 'Chimborazo',
+  O: 'El Oro',
+  E: 'Esmeraldas',
+  W: 'Galápagos',
+  G: 'Guayas',
+  I: 'Imbabura',
+  L: 'Loja',
+  R: 'Los Ríos',
+  M: 'Manabí',
+  V: 'Morona Santiago',
+  N: 'Napo',
+  S: 'Pastaza',
+  P: 'Pichincha',
+  Q: 'Orellana',
+  K: 'Sucumbíos',
+  T: 'Tungurahua',
+  Z: 'Zamora Chinchipe',
+  Y: 'Santa Elena',
+  J: 'Santo Domingo de los Tsáchilas',
+};
+
+/**
+ * Validates an Ecuadorian vehicle license plate under strict ANT standards (automobiles only, 3 letters + 4 digits).
+ */
+export const validateEcuadorianLicensePlate = (plate: string): ValidationResult => {
+  if (!plate || !plate.trim()) {
+    return {
+      isValid: false,
+      error: 'La placa vehicular es obligatoria.',
+    };
+  }
+
+  const cleanPlate = plate.replace(/[\s-]/g, '').toUpperCase();
+  const carRegex = /^[A-Z]{3}\d{4}$/;
+
+  if (!carRegex.test(cleanPlate)) {
+    return {
+      isValid: false,
+      error: 'Formato de placa inválido (ANT). Debe tener 3 letras y exactamente 4 dígitos (Ej. GBA-4821).',
+    };
+  }
+
+  const initialLetter = cleanPlate.charAt(0);
+  const provinceName = ECUADOR_PROVINCE_CODES[initialLetter];
+
+  if (!provinceName) {
+    return {
+      isValid: false,
+      error: `La letra inicial '${initialLetter}' no corresponde a ninguna provincia del Ecuador (ANT).`,
     };
   }
 

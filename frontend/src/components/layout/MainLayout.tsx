@@ -33,7 +33,7 @@ const NAV_GROUPS: NavGroup[] = [
     groupName: 'GESTIÓN DE FLOTA',
     items: [
       { name: 'Flota de Vehículos', to: '/vehicles', icon: Car },
-      { name: 'Clientes & Conductores', to: '/clients', icon: Users },
+      { name: 'Conductores', to: '/clients', icon: Users },
     ],
   },
   {

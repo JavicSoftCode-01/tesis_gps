@@ -3,7 +3,7 @@
  * 
  * @author Frontend Engineering Team
  * @description Official validation routines for Ecuadorian Identification (Module 10),
- * personal names/surnames, and phone formatters.
+ * personal names/surnames, phone formatters, and strict ANT Automobile License Plate verification.
  */
 
 export interface ValidationResult {
@@ -92,7 +92,6 @@ export const validatePersonName = (name: string, fieldLabel: string = 'El nombre
     };
   }
 
-  // Regex strictly permitting letters, accented vowels, ñ, Ñ, ü, Ü, and spaces
   const nameRegex = /^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/;
   if (!nameRegex.test(trimmed)) {
     return {
@@ -120,7 +119,6 @@ export const validatePhoneNumber = (phone: string): ValidationResult => {
     };
   }
 
-  // Strip non-digits
   const rawDigits = trimmed.replace(/[^\d]/g, '');
 
   if (rawDigits.length !== 12) {
@@ -151,27 +149,121 @@ export const validatePhoneNumber = (phone: string): ValidationResult => {
 export const formatEcuadorianPhone = (input: string): string => {
   let digits = input.replace(/\D/g, '');
 
-  // If input starts with 593 country code, strip it to only format local 9 digits
   if (digits.startsWith('593')) {
     digits = digits.substring(3);
   }
 
-  // Cap at 9 digits
+  while (digits.startsWith('0')) {
+    digits = digits.substring(1);
+  }
+
   digits = digits.substring(0, 9);
 
   let formatted = '+593';
   if (digits.length > 0) {
-    // Group 1: 2 digits (e.g. '98')
     formatted += ' ' + digits.substring(0, 2);
   }
   if (digits.length > 2) {
-    // Group 2: 3 digits (e.g. '472')
     formatted += ' ' + digits.substring(2, 5);
   }
   if (digits.length > 5) {
-    // Group 3: 4 digits (e.g. '8192')
     formatted += ' ' + digits.substring(5, 9);
   }
 
   return formatted;
+};
+
+/**
+ * Official Mapping of Ecuadorian Provinces and their ANT Initial Letters:
+ */
+export const ECUADOR_PROVINCE_CODES: Record<string, string> = {
+  A: 'Azuay',
+  B: 'Bolívar',
+  U: 'Cañar',
+  C: 'Carchi',
+  X: 'Cotopaxi',
+  H: 'Chimborazo',
+  O: 'El Oro',
+  E: 'Esmeraldas',
+  W: 'Galápagos',
+  G: 'Guayas',
+  I: 'Imbabura',
+  L: 'Loja',
+  R: 'Los Ríos',
+  M: 'Manabí',
+  V: 'Morona Santiago',
+  N: 'Napo',
+  S: 'Pastaza',
+  P: 'Pichincha',
+  Q: 'Orellana',
+  K: 'Sucumbíos',
+  T: 'Tungurahua',
+  Z: 'Zamora Chinchipe',
+  Y: 'Santa Elena',
+  J: 'Santo Domingo de los Tsáchilas',
+};
+
+/**
+ * Validates an Ecuadorian vehicle/automobile license plate under strict ANT standards.
+ * Standard format for automobiles/trucks: 3 letters and exactly 4 digits (e.g. GBA-4821, PCK-9012, ABC-1234).
+ * 
+ * Rules:
+ * 1. 3 alphabetical characters (A-Z) followed by exactly 4 numeric digits.
+ * 2. 1st letter must strictly match one of the 24 Ecuadorian provinces (D and F are excluded).
+ * 
+ * @param plate - License plate string (e.g. 'GBA-4821' or 'GBA4821').
+ */
+export const validateEcuadorianLicensePlate = (plate: string): ValidationResult => {
+  if (!plate || !plate.trim()) {
+    return {
+      isValid: false,
+      error: 'La placa vehicular es requerida.',
+    };
+  }
+
+  // Normalize: remove spaces, hyphens, and uppercase
+  const cleanPlate = plate.replace(/[\s-]/g, '').toUpperCase();
+
+  // Strict Car Regex: 3 letters + exactly 4 numeric digits
+  const carRegex = /^[A-Z]{3}\d{4}$/;
+
+  if (!carRegex.test(cleanPlate)) {
+    return {
+      isValid: false,
+      error: 'Formato inválido (ANT). Debe tener 3 letras y exactamente 4 dígitos (Ej. GBA-4821).',
+    };
+  }
+
+  const initialLetter = cleanPlate.charAt(0);
+  const provinceName = ECUADOR_PROVINCE_CODES[initialLetter];
+
+  if (!provinceName) {
+    return {
+      isValid: false,
+      error: `La letra inicial '${initialLetter}' no pertenece a ninguna provincia del Ecuador (ANT).`,
+    };
+  }
+
+  return { isValid: true };
+};
+
+/**
+ * Formats user input as a standard Ecuadorian automobile plate (e.g. 'GBA-4821').
+ * Strips special symbols, caps at 3 letters and 4 digits, and places the hyphen automatically.
+ * 
+ * @param input - Raw user input string.
+ * @returns Standard formatted license plate.
+ */
+export const formatEcuadorianLicensePlate = (input: string): string => {
+  const upper = input.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  
+  // Extract up to 3 leading letters and up to 4 digits
+  const letters = upper.slice(0, 3).replace(/[^A-Z]/g, '');
+  const remaining = upper.slice(letters.length);
+  const digits = remaining.replace(/[^0-9]/g, '').slice(0, 4);
+
+  if (digits.length > 0) {
+    return `${letters}-${digits}`;
+  }
+  return letters;
 };
