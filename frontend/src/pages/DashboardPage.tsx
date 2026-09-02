@@ -51,10 +51,10 @@ const INITIAL_ACTIVE_RENTALS: ActiveRentalItem[] = [
 ];
 
 const MOCK_DRIVERS: DriverOption[] = [
-  { id: 'c-001', national_id: '0928374615', full_name: 'Carlos Mendoza', phone: '+593 98 472 8192', is_sanctioned: true, risk_level: 'Alto', high_risk_count: 1, medium_risk_count: 0 },
+  { id: 'c-001', national_id: '0928374610', full_name: 'Carlos Mendoza', phone: '+593 98 472 8192', is_sanctioned: true, risk_level: 'Alto', high_risk_count: 1, medium_risk_count: 0 },
   { id: 'c-002', national_id: '0912837465', full_name: 'Andrea Vallejo', phone: '+593 99 123 4567', is_sanctioned: false, risk_level: 'Bajo', high_risk_count: 0, medium_risk_count: 0 },
-  { id: 'c-003', national_id: '1728394012', full_name: 'Jorge Salazar', phone: '+593 97 888 1290', is_sanctioned: true, risk_level: 'Medio', high_risk_count: 0, medium_risk_count: 2 },
-  { id: 'c-004', national_id: '0956712349', full_name: 'Paola Zambrano', phone: '+593 96 345 6789', is_sanctioned: false, risk_level: 'Medio', high_risk_count: 0, medium_risk_count: 1 },
+  { id: 'c-003', national_id: '1728394014', full_name: 'Jorge Salazar', phone: '+593 97 888 1290', is_sanctioned: true, risk_level: 'Medio', high_risk_count: 0, medium_risk_count: 2 },
+  { id: 'c-004', national_id: '0956712343', full_name: 'Paola Zambrano', phone: '+593 96 345 6789', is_sanctioned: false, risk_level: 'Medio', high_risk_count: 0, medium_risk_count: 1 },
 ];
 
 const MOCK_VEHICLES: VehicleOption[] = [

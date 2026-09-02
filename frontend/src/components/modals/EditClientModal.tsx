@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { X, UserCheck, Save } from 'lucide-react';
 import { Client } from '../../services/api';
+import { useToast } from '../../context/ToastContext';
+import {
+  validateEcuadorianCedula,
+  validatePersonName,
+  validatePhoneNumber,
+} from '../../utils/validators';
 
 export interface ExtendedClient extends Client {
   is_active?: boolean;
@@ -21,6 +27,7 @@ export const EditClientModal: React.FC<EditClientModalProps> = ({
   onClose,
   onSave,
 }) => {
+  const { showToast } = useToast();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [nationalId, setNationalId] = useState('');
@@ -41,12 +48,41 @@ export const EditClientModal: React.FC<EditClientModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+
+    // 1. Validate Cedula (Module 10)
+    const cedulaCheck = validateEcuadorianCedula(nationalId);
+    if (!cedulaCheck.isValid) {
+      showToast(cedulaCheck.error || 'Cédula inválida.', 'warning', 5000);
+      return;
+    }
+
+    // 2. Validate First Name
+    const firstNameCheck = validatePersonName(firstName, 'El nombre');
+    if (!firstNameCheck.isValid) {
+      showToast(firstNameCheck.error || 'Nombre inválido.', 'warning', 5000);
+      return;
+    }
+
+    // 3. Validate Last Name
+    const lastNameCheck = validatePersonName(lastName, 'El apellido');
+    if (!lastNameCheck.isValid) {
+      showToast(lastNameCheck.error || 'Apellido inválido.', 'warning', 5000);
+      return;
+    }
+
+    // 4. Validate Phone
+    const phoneCheck = validatePhoneNumber(phone);
+    if (!phoneCheck.isValid) {
+      showToast(phoneCheck.error || 'Teléfono inválido.', 'warning', 5000);
+      return;
+    }
+
     onSave({
       ...client,
-      first_name: firstName,
-      last_name: lastName,
-      national_id: nationalId,
-      phone,
+      first_name: firstName.trim(),
+      last_name: lastName.trim(),
+      national_id: nationalId.trim(),
+      phone: phone.trim(),
       is_sanctioned: isSanctioned,
       risk_level: isSanctioned ? 'Alto' : client.risk_level || 'Bajo',
     });
@@ -67,6 +103,7 @@ export const EditClientModal: React.FC<EditClientModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer"
           >
@@ -75,29 +112,6 @@ export const EditClientModal: React.FC<EditClientModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">Nombres</label>
-              <input
-                type="text"
-                required
-                value={firstName}
-                onChange={(e) => setFirstName(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 font-medium"
-              />
-            </div>
-            <div>
-              <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">Apellidos</label>
-              <input
-                type="text"
-                required
-                value={lastName}
-                onChange={(e) => setLastName(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 font-medium"
-              />
-            </div>
-          </div>
-
           <div>
             <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
               Cédula / Identificación
@@ -105,21 +119,79 @@ export const EditClientModal: React.FC<EditClientModalProps> = ({
             <input
               type="text"
               required
+              inputMode="numeric"
+              maxLength={10}
               value={nationalId}
-              onChange={(e) => setNationalId(e.target.value)}
+              onChange={(e) => {
+                const numeric = e.target.value.replace(/\D/g, '').slice(0, 10);
+                setNationalId(numeric);
+              }}
               className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono text-slate-800"
             />
+            <span className="block text-[0.75rem] text-slate-500 mt-1 font-medium">
+              10 dígitos numéricos según Registro Civil de Ecuador (Módulo 10).
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
+                Nombres
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={40}
+                value={firstName}
+                onChange={(e) => {
+                  const letters = e.target.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '').slice(0, 40);
+                  setFirstName(letters);
+                }}
+                className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 font-medium"
+              />
+              <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
+                Solo letras (3 a 40 car.).
+              </span>
+            </div>
+            <div>
+              <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
+                Apellidos
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={40}
+                value={lastName}
+                onChange={(e) => {
+                  const letters = e.target.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '').slice(0, 40);
+                  setLastName(letters);
+                }}
+                className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 font-medium"
+              />
+              <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
+                Solo letras (3 a 40 car.).
+              </span>
+            </div>
           </div>
 
           <div>
-            <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">Teléfono</label>
+            <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
+              Teléfono
+            </label>
             <input
               type="text"
               required
+              maxLength={17}
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
+              onChange={(e) => {
+                const phoneVal = e.target.value.replace(/[^0-9+\s]/g, '').slice(0, 17);
+                setPhone(phoneVal);
+              }}
+              className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 font-mono"
             />
+            <span className="block text-[0.75rem] text-slate-500 mt-1 font-medium">
+              Formato internacional: +593 9X XXX XXXX (móvil Ecuador).
+            </span>
           </div>
 
           {/* Sanction toggle */}

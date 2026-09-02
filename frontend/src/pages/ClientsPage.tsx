@@ -13,6 +13,12 @@ import {
 } from 'lucide-react';
 import EditClientModal, { ExtendedClient } from '../components/modals/EditClientModal';
 import ConfirmDeleteModal from '../components/modals/ConfirmDeleteModal';
+import { useToast } from '../context/ToastContext';
+import {
+  validateEcuadorianCedula,
+  validatePersonName,
+  validatePhoneNumber,
+} from '../utils/validators';
 
 export interface ExtendedClientRecord extends ExtendedClient {
   high_risk_count?: number;
@@ -22,7 +28,7 @@ export interface ExtendedClientRecord extends ExtendedClient {
 const INITIAL_CLIENTS: ExtendedClientRecord[] = [
   {
     id: 'c-001',
-    national_id: '0928374615',
+    national_id: '0928374610',
     first_name: 'Carlos',
     last_name: 'Mendoza Ramos',
     phone: '+593 98 472 8192',
@@ -46,7 +52,7 @@ const INITIAL_CLIENTS: ExtendedClientRecord[] = [
   },
   {
     id: 'c-003',
-    national_id: '1728394012',
+    national_id: '1728394014',
     first_name: 'Jorge',
     last_name: 'Salazar Peña',
     phone: '+593 97 888 1290',
@@ -58,7 +64,7 @@ const INITIAL_CLIENTS: ExtendedClientRecord[] = [
   },
   {
     id: 'c-004',
-    national_id: '0956712349',
+    national_id: '0956712343',
     first_name: 'Paola',
     last_name: 'Zambrano Mora',
     phone: '+593 96 345 6789',
@@ -71,12 +77,13 @@ const INITIAL_CLIENTS: ExtendedClientRecord[] = [
 ];
 
 export const ClientsPage: React.FC = () => {
+  const { showToast } = useToast();
   const [clients, setClients] = useState<ExtendedClientRecord[]>(INITIAL_CLIENTS);
   const [searchTerm, setSearchTerm] = useState('');
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<ExtendedClientRecord | null>(null);
   const [deletingClient, setDeletingClient] = useState<ExtendedClientRecord | null>(null);
-  const [formData, setFormData] = useState({ national_id: '', first_name: '', last_name: '', phone: '' });
+  const [formData, setFormData] = useState({ national_id: '', first_name: '', last_name: '', phone: '+593 ' });
 
   // Only active clients
   const activeClients = clients.filter((c) => c.is_active !== false);
@@ -90,14 +97,50 @@ export const ClientsPage: React.FC = () => {
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.national_id || !formData.first_name || !formData.last_name || !formData.phone) return;
+
+    // 1. Validate Ecuadorian Cedula (Module 10)
+    const cedulaValidation = validateEcuadorianCedula(formData.national_id);
+    if (!cedulaValidation.isValid) {
+      showToast(cedulaValidation.error || 'Cédula de identidad inválida.', 'warning', 5000);
+      return;
+    }
+
+    // 2. Validate First Name (3 to 40 characters, letters only)
+    const firstNameValidation = validatePersonName(formData.first_name, 'El nombre');
+    if (!firstNameValidation.isValid) {
+      showToast(firstNameValidation.error || 'Nombre inválido.', 'warning', 5000);
+      return;
+    }
+
+    // 3. Validate Last Name (3 to 40 characters, letters only)
+    const lastNameValidation = validatePersonName(formData.last_name, 'El apellido');
+    if (!lastNameValidation.isValid) {
+      showToast(lastNameValidation.error || 'Apellido inválido.', 'warning', 5000);
+      return;
+    }
+
+    // 4. Validate Phone Number (+593 format)
+    const phoneValidation = validatePhoneNumber(formData.phone);
+    if (!phoneValidation.isValid) {
+      showToast(phoneValidation.error || 'Número de teléfono inválido.', 'warning', 5000);
+      return;
+    }
+
+    // 5. Check uniqueness
+    const exists = clients.some(
+      (c) => c.national_id.trim() === formData.national_id.trim() && c.is_active !== false
+    );
+    if (exists) {
+      showToast(`Ya existe un conductor registrado con la cédula ${formData.national_id}.`, 'error', 5000);
+      return;
+    }
 
     const newClient: ExtendedClientRecord = {
       id: `c-${Date.now().toString().slice(-4)}`,
-      national_id: formData.national_id,
-      first_name: formData.first_name,
-      last_name: formData.last_name,
-      phone: formData.phone,
+      national_id: formData.national_id.trim(),
+      first_name: formData.first_name.trim(),
+      last_name: formData.last_name.trim(),
+      phone: formData.phone.trim(),
       is_active: true,
       risk_level: 'Bajo',
       is_sanctioned: false,
@@ -106,14 +149,16 @@ export const ClientsPage: React.FC = () => {
     };
 
     setClients([newClient, ...clients]);
-    setFormData({ national_id: '', first_name: '', last_name: '', phone: '' });
+    setFormData({ national_id: '', first_name: '', last_name: '', phone: '+593 ' });
     setIsRegisterOpen(false);
+    showToast(`Conductor ${newClient.first_name} ${newClient.last_name} registrado exitosamente.`, 'success', 5000);
   };
 
   const handleSaveEdit = (updated: ExtendedClient) => {
     setClients((prev) =>
       prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c))
     );
+    showToast('Datos del conductor actualizados.', 'success', 4000);
   };
 
   const handleConfirmDelete = () => {
@@ -121,6 +166,7 @@ export const ClientsPage: React.FC = () => {
       setClients((prev) =>
         prev.map((c) => (c.id === deletingClient.id ? { ...c, is_active: false } : c))
       );
+      showToast(`Conductor ${deletingClient.first_name} ${deletingClient.last_name} eliminado.`, 'info', 4000);
       setDeletingClient(null);
     }
   };
@@ -167,7 +213,10 @@ export const ClientsPage: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={() => setIsRegisterOpen(true)}
+          onClick={() => {
+            setFormData({ national_id: '', first_name: '', last_name: '', phone: '+593 ' });
+            setIsRegisterOpen(true);
+          }}
           className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[0.9rem] font-bold rounded-xl shadow-sm hover:shadow transition-all cursor-pointer"
         >
           <UserPlus className="w-4.5 h-4.5 stroke-[2.5]" />
@@ -294,6 +343,7 @@ export const ClientsPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleCreate} className="space-y-4">
+              {/* National ID (Cedula) */}
               <div>
                 <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Cédula / Identificación
@@ -301,46 +351,85 @@ export const ClientsPage: React.FC = () => {
                 <input
                   type="text"
                   required
-                  placeholder="Ej. 0928374615"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="Ej. 0928374610"
                   value={formData.national_id}
-                  onChange={(e) => setFormData({ ...formData, national_id: e.target.value })}
+                  onChange={(e) => {
+                    const numeric = e.target.value.replace(/\D/g, '').slice(0, 10);
+                    setFormData({ ...formData, national_id: numeric });
+                  }}
                   className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono text-slate-800"
                 />
+                <span className="block text-[0.75rem] text-slate-500 mt-1 font-medium">
+                  10 dígitos numéricos según Registro Civil de Ecuador (Módulo 10).
+                </span>
               </div>
+
+              {/* Names and Surnames */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">Nombres</label>
+                  <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Nombres
+                  </label>
                   <input
                     type="text"
                     required
+                    maxLength={40}
                     placeholder="Carlos"
                     value={formData.first_name}
-                    onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
+                    onChange={(e) => {
+                      const letters = e.target.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '').slice(0, 40);
+                      setFormData({ ...formData, first_name: letters });
+                    }}
                     className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
                   />
+                  <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
+                    Solo letras (3 a 40 car.).
+                  </span>
                 </div>
                 <div>
-                  <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">Apellidos</label>
+                  <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Apellidos
+                  </label>
                   <input
                     type="text"
                     required
+                    maxLength={40}
                     placeholder="Mendoza"
                     value={formData.last_name}
-                    onChange={(e) => setFormData({ ...formData, last_name: e.target.value })}
+                    onChange={(e) => {
+                      const letters = e.target.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '').slice(0, 40);
+                      setFormData({ ...formData, last_name: letters });
+                    }}
                     className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
                   />
+                  <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
+                    Solo letras (3 a 40 car.).
+                  </span>
                 </div>
               </div>
+
+              {/* Phone */}
               <div>
-                <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">Teléfono</label>
+                <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
+                  Teléfono
+                </label>
                 <input
                   type="text"
                   required
+                  maxLength={17}
                   placeholder="+593 98 472 8192"
                   value={formData.phone}
-                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
+                  onChange={(e) => {
+                    const phoneVal = e.target.value.replace(/[^0-9+\s]/g, '').slice(0, 17);
+                    setFormData({ ...formData, phone: phoneVal });
+                  }}
+                  className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 font-mono"
                 />
+                <span className="block text-[0.75rem] text-slate-500 mt-1 font-medium">
+                  Formato internacional: +593 9X XXX XXXX (móvil Ecuador).
+                </span>
               </div>
 
               <div className="pt-2 flex gap-3">
