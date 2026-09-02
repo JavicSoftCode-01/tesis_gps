@@ -2,7 +2,8 @@
  * Client Management Controller
  * 
  * @author Backend Engineering Team
- * @description Manages client directory and registration with mandatory Ecuadorian Module 10 validation.
+ * @description Manages client directory, registration, and forensic telemetry auditing
+ * with mandatory Ecuadorian Module 10 validation.
  */
 
 import { Request, Response } from 'express';
@@ -35,6 +36,109 @@ export const getClients = async (_req: Request, res: Response): Promise<void> =>
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Error fetching clients';
+    res.status(500).json({ success: false, error: message });
+  }
+};
+
+/**
+ * Forensic search and audit of a driver's telemetry history by Ecuadorian national_id.
+ * Query utilizes the @unique index on Client.national_id for optimal O(1) performance.
+ */
+export const getClientAuditByNationalId = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rawCedula = req.params.nationalId;
+    const nationalId = Array.isArray(rawCedula) ? rawCedula[0] : rawCedula;
+
+    if (!nationalId) {
+      res.status(400).json({ success: false, error: 'El parámetro de cédula es obligatorio.' });
+      return;
+    }
+
+    // Module 10 validation check
+    const validation = validateEcuadorianCedula(nationalId);
+    if (!validation.isValid) {
+      res.status(400).json({ success: false, error: validation.error });
+      return;
+    }
+
+    // Direct indexed query on national_id
+    const client = await prisma.client.findUnique({
+      where: { national_id: nationalId.trim() },
+      include: {
+        rentals: {
+          include: {
+            vehicle: true,
+            telemetries: {
+              take: 50,
+              orderBy: { timestamp: 'desc' },
+            },
+          },
+          orderBy: { start_time: 'desc' },
+        },
+      },
+    });
+
+    if (!client) {
+      res.status(404).json({
+        success: false,
+        error: `No se encontró ningún conductor registrado con la cédula ${nationalId}.`,
+      });
+      return;
+    }
+
+    // Compute aggregated metrics for each completed trip
+    const trips = client.rentals
+      .filter((r) => r.status === 'COMPLETED')
+      .map((r) => {
+        const speeds = r.telemetries.map((t) => t.speed);
+        const maxSpeed = speeds.length > 0 ? Math.max(...speeds) : 0;
+        const avgSpeed = speeds.length > 0 ? Number((speeds.reduce((a, b) => a + b, 0) / speeds.length).toFixed(1)) : 0;
+        const hardBraking = r.telemetries.filter((t) => t.acceleration < -3.0).length;
+        const suddenAccel = r.telemetries.filter((t) => t.acceleration > 3.0).length;
+
+        const cluster = r.risk_score;
+        const riskLevel = cluster === 1 ? 'Riesgo Alto' : cluster === 0 ? 'Riesgo Medio' : 'Riesgo Bajo';
+
+        return {
+          id: r.id,
+          date: new Date(r.start_time).toLocaleString('es-EC', {
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+          vehicle_name: r.vehicle ? `${r.vehicle.brand} ${r.vehicle.model}` : 'Vehículo no asignado',
+          license_plate: r.vehicle?.license_plate || 'N/A',
+          max_speed: maxSpeed,
+          avg_speed: avgSpeed,
+          hard_braking_count: hardBraking,
+          sudden_accel_count: suddenAccel,
+          trip_risk_level: riskLevel,
+        };
+      });
+
+    // Evaluate overall risk profile
+    const highCount = trips.filter((t) => t.trip_risk_level === 'Riesgo Alto').length;
+    const medCount = trips.filter((t) => t.trip_risk_level === 'Riesgo Medio').length;
+
+    const overallRisk = highCount >= 1 ? 'Riesgo Alto' : medCount >= 2 ? 'Riesgo Medio' : medCount === 1 ? 'Riesgo Medio' : 'Riesgo Bajo';
+    const riskScore = highCount >= 1 ? 88 : medCount >= 2 ? 65 : medCount === 1 ? 45 : 18;
+
+    res.status(200).json({
+      success: true,
+      data: {
+        national_id: client.national_id,
+        full_name: `${client.first_name} ${client.last_name}`,
+        phone: client.phone,
+        overall_risk: overallRisk,
+        risk_score: riskScore,
+        total_trips: trips.length,
+        trips,
+      },
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Error auditing client';
     res.status(500).json({ success: false, error: message });
   }
 };
@@ -72,11 +176,11 @@ export const createClient = async (req: Request, res: Response): Promise<void> =
     }
 
     // 5. Check uniqueness of national_id
-    const existing = await prisma.client.findUnique({
+    const existingCedula = await prisma.client.findUnique({
       where: { national_id: national_id.trim() },
     });
 
-    if (existing) {
+    if (existingCedula) {
       res.status(409).json({
         success: false,
         error: `Ya existe un conductor registrado con la cédula ${national_id}.`,
@@ -84,7 +188,20 @@ export const createClient = async (req: Request, res: Response): Promise<void> =
       return;
     }
 
-    // 6. Create client record
+    // 6. Check uniqueness of phone number
+    const existingPhone = await prisma.client.findFirst({
+      where: { phone: phone.trim() },
+    });
+
+    if (existingPhone) {
+      res.status(409).json({
+        success: false,
+        error: `Ya existe un conductor registrado con el teléfono ${phone}.`,
+      });
+      return;
+    }
+
+    // 7. Create client record
     const client = await prisma.client.create({
       data: {
         national_id: national_id.trim(),

@@ -1,9 +1,9 @@
 /**
- * Form and Entity Validators
+ * Form and Entity Validators & Formatters
  * 
  * @author Frontend Engineering Team
  * @description Official validation routines for Ecuadorian Identification (Module 10),
- * personal names/surnames, and international phone formats.
+ * personal names/surnames, and phone formatters.
  */
 
 export interface ValidationResult {
@@ -106,7 +106,7 @@ export const validatePersonName = (name: string, fieldLabel: string = 'El nombre
 
 /**
  * Validates an Ecuadorian phone number in international format (+593):
- * Example: '+593 98 472 8192' or '+593984728192'
+ * Example: '+593 98 472 8192'
  * 
  * @param phone - Phone number string.
  */
@@ -120,14 +120,13 @@ export const validatePhoneNumber = (phone: string): ValidationResult => {
     };
   }
 
-  // Strip spaces to count digits
+  // Strip non-digits
   const rawDigits = trimmed.replace(/[^\d]/g, '');
 
-  // Ecuadorian numbers with prefix 593 should have 12 digits (593 + 9 digits)
   if (rawDigits.length !== 12) {
     return {
       isValid: false,
-      error: 'El número telefónico debe contener 9 dígitos después del prefijo +593 (Ej. +593 98 472 8192).',
+      error: 'El número telefónico debe contener los 9 dígitos móviles (+593 9X XXX XXXX).',
     };
   }
 
@@ -135,9 +134,44 @@ export const validatePhoneNumber = (phone: string): ValidationResult => {
   if (mobilePrefix !== '9') {
     return {
       isValid: false,
-      error: 'El número móvil debe iniciar con el dígito 9 después de +593.',
+      error: 'El número móvil ecuatoriano debe iniciar con el dígito 9 después de +593.',
     };
   }
 
   return { isValid: true };
+};
+
+/**
+ * Formats user input as an Ecuadorian phone number with persistent prefix and dynamic spacing:
+ * Format: '+593 98 472 8192'
+ * 
+ * @param input - Raw or partial user input string.
+ * @returns Formatted phone string with fixed '+593' prefix.
+ */
+export const formatEcuadorianPhone = (input: string): string => {
+  let digits = input.replace(/\D/g, '');
+
+  // If input starts with 593 country code, strip it to only format local 9 digits
+  if (digits.startsWith('593')) {
+    digits = digits.substring(3);
+  }
+
+  // Cap at 9 digits
+  digits = digits.substring(0, 9);
+
+  let formatted = '+593';
+  if (digits.length > 0) {
+    // Group 1: 2 digits (e.g. '98')
+    formatted += ' ' + digits.substring(0, 2);
+  }
+  if (digits.length > 2) {
+    // Group 2: 3 digits (e.g. '472')
+    formatted += ' ' + digits.substring(2, 5);
+  }
+  if (digits.length > 5) {
+    // Group 3: 4 digits (e.g. '8192')
+    formatted += ' ' + digits.substring(5, 9);
+  }
+
+  return formatted;
 };

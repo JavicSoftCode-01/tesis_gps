@@ -50,3 +50,18 @@ export const completeRentalApi = async (rentalId: string) => {
   const { data } = await apiClient.post(`/rentals/${rentalId}/complete`);
   return data.data;
 };
+
+export const fetchClientAuditApi = async (nationalId: string) => {
+  const { data } = await apiClient.get(`/clients/audit/${nationalId}`);
+  return data.data;
+};
+
+export const createClientApi = async (clientData: {
+  national_id: string;
+  first_name: string;
+  last_name: string;
+  phone: string;
+}) => {
+  const { data } = await apiClient.post('/clients', clientData);
+  return data.data;
+};

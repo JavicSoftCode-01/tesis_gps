@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { X, UserCheck, Save } from 'lucide-react';
+import { X, UserCheck, Save, CheckCircle2, AlertCircle } from 'lucide-react';
 import { Client } from '../../services/api';
-import { useToast } from '../../context/ToastContext';
 import {
   validateEcuadorianCedula,
   validatePersonName,
   validatePhoneNumber,
+  formatEcuadorianPhone,
 } from '../../utils/validators';
 
 export interface ExtendedClient extends Client {
@@ -27,12 +27,18 @@ export const EditClientModal: React.FC<EditClientModalProps> = ({
   onClose,
   onSave,
 }) => {
-  const { showToast } = useToast();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [nationalId, setNationalId] = useState('');
   const [phone, setPhone] = useState('');
   const [isSanctioned, setIsSanctioned] = useState(false);
+
+  const [touched, setTouched] = useState({
+    national_id: false,
+    first_name: false,
+    last_name: false,
+    phone: false,
+  });
 
   useEffect(() => {
     if (client) {
@@ -41,39 +47,35 @@ export const EditClientModal: React.FC<EditClientModalProps> = ({
       setNationalId(client.national_id);
       setPhone(client.phone);
       setIsSanctioned(!!client.is_sanctioned);
+      setTouched({ national_id: false, first_name: false, last_name: false, phone: false });
     }
   }, [client]);
 
   if (!isOpen || !client) return null;
 
+  // Real-time validations
+  const cedulaValidation = validateEcuadorianCedula(nationalId);
+  const firstNameValidation = validatePersonName(firstName, 'El nombre');
+  const lastNameValidation = validatePersonName(lastName, 'El apellido');
+  const phoneValidation = validatePhoneNumber(phone);
+
+  const isFormValid =
+    cedulaValidation.isValid &&
+    firstNameValidation.isValid &&
+    lastNameValidation.isValid &&
+    phoneValidation.isValid;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    // 1. Validate Cedula (Module 10)
-    const cedulaCheck = validateEcuadorianCedula(nationalId);
-    if (!cedulaCheck.isValid) {
-      showToast(cedulaCheck.error || 'Cédula inválida.', 'warning', 5000);
-      return;
-    }
+    setTouched({
+      national_id: true,
+      first_name: true,
+      last_name: true,
+      phone: true,
+    });
 
-    // 2. Validate First Name
-    const firstNameCheck = validatePersonName(firstName, 'El nombre');
-    if (!firstNameCheck.isValid) {
-      showToast(firstNameCheck.error || 'Nombre inválido.', 'warning', 5000);
-      return;
-    }
-
-    // 3. Validate Last Name
-    const lastNameCheck = validatePersonName(lastName, 'El apellido');
-    if (!lastNameCheck.isValid) {
-      showToast(lastNameCheck.error || 'Apellido inválido.', 'warning', 5000);
-      return;
-    }
-
-    // 4. Validate Phone
-    const phoneCheck = validatePhoneNumber(phone);
-    if (!phoneCheck.isValid) {
-      showToast(phoneCheck.error || 'Teléfono inválido.', 'warning', 5000);
+    if (!isFormValid) {
       return;
     }
 
@@ -112,86 +114,190 @@ export const EditClientModal: React.FC<EditClientModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* National ID */}
           <div>
             <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
               Cédula / Identificación
             </label>
-            <input
-              type="text"
-              required
-              inputMode="numeric"
-              maxLength={10}
-              value={nationalId}
-              onChange={(e) => {
-                const numeric = e.target.value.replace(/\D/g, '').slice(0, 10);
-                setNationalId(numeric);
-              }}
-              className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono text-slate-800"
-            />
-            <span className="block text-[0.75rem] text-slate-500 mt-1 font-medium">
-              10 dígitos numéricos según Registro Civil de Ecuador (Módulo 10).
-            </span>
+            <div className="relative">
+              <input
+                type="text"
+                required
+                inputMode="numeric"
+                maxLength={10}
+                value={nationalId}
+                onBlur={() => setTouched({ ...touched, national_id: true })}
+                onChange={(e) => {
+                  const numeric = e.target.value.replace(/\D/g, '').slice(0, 10);
+                  setNationalId(numeric);
+                }}
+                className={`w-full pl-3.5 pr-10 py-2.5 text-[0.9rem] rounded-xl font-mono text-slate-800 transition-all focus:outline-none ${
+                  cedulaValidation.isValid
+                    ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
+                    : touched.national_id
+                    ? 'border border-red-400 bg-red-50/30 focus:ring-2 focus:ring-red-500/20 focus:border-red-500'
+                    : 'border border-slate-200 bg-slate-50 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500'
+                }`}
+              />
+              {cedulaValidation.isValid && (
+                <CheckCircle2 className="w-4.5 h-4.5 text-emerald-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              )}
+              {!cedulaValidation.isValid && touched.national_id && (
+                <AlertCircle className="w-4.5 h-4.5 text-red-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              )}
+            </div>
+            {!cedulaValidation.isValid && touched.national_id ? (
+              <span className="flex items-center gap-1 text-[0.75rem] text-red-600 font-semibold mt-1 animate-in fade-in duration-100">
+                <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+                {cedulaValidation.error || 'Cédula inválida (Módulo 10). Debe tener 10 dígitos.'}
+              </span>
+            ) : (
+              <span className="block text-[0.75rem] text-slate-500 mt-1 font-medium">
+                10 dígitos numéricos según Registro Civil de Ecuador (Módulo 10).
+              </span>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
+            {/* First Name */}
             <div>
               <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
                 Nombres
               </label>
-              <input
-                type="text"
-                required
-                maxLength={40}
-                value={firstName}
-                onChange={(e) => {
-                  const letters = e.target.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '').slice(0, 40);
-                  setFirstName(letters);
-                }}
-                className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 font-medium"
-              />
-              <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
-                Solo letras (3 a 40 car.).
-              </span>
+              <div className="relative">
+                <input
+                  type="text"
+                  required
+                  maxLength={40}
+                  value={firstName}
+                  onBlur={() => setTouched({ ...touched, first_name: true })}
+                  onChange={(e) => {
+                    const letters = e.target.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '').slice(0, 40);
+                    setFirstName(letters);
+                  }}
+                  className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${
+                    firstNameValidation.isValid
+                      ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
+                      : touched.first_name
+                      ? 'border border-red-400 bg-red-50/30 focus:ring-2 focus:ring-red-500/20 focus:border-red-500'
+                      : 'border border-slate-200 bg-slate-50 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500'
+                  }`}
+                />
+                {firstNameValidation.isValid && (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
+                {!firstNameValidation.isValid && touched.first_name && (
+                  <AlertCircle className="w-4 h-4 text-red-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
+              </div>
+              {!firstNameValidation.isValid && touched.first_name ? (
+                <span className="flex items-center gap-1 text-[0.725rem] text-red-600 font-semibold mt-1 animate-in fade-in duration-100">
+                  {firstNameValidation.error || 'Debe tener 3 a 40 letras.'}
+                </span>
+              ) : (
+                <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
+                  Solo letras (3 a 40 car.).
+                </span>
+              )}
             </div>
+
+            {/* Last Name */}
             <div>
               <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
                 Apellidos
               </label>
-              <input
-                type="text"
-                required
-                maxLength={40}
-                value={lastName}
-                onChange={(e) => {
-                  const letters = e.target.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '').slice(0, 40);
-                  setLastName(letters);
-                }}
-                className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 font-medium"
-              />
-              <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
-                Solo letras (3 a 40 car.).
-              </span>
+              <div className="relative">
+                <input
+                  type="text"
+                  required
+                  maxLength={40}
+                  value={lastName}
+                  onBlur={() => setTouched({ ...touched, last_name: true })}
+                  onChange={(e) => {
+                    const letters = e.target.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '').slice(0, 40);
+                    setLastName(letters);
+                  }}
+                  className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${
+                    lastNameValidation.isValid
+                      ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
+                      : touched.last_name
+                      ? 'border border-red-400 bg-red-50/30 focus:ring-2 focus:ring-red-500/20 focus:border-red-500'
+                      : 'border border-slate-200 bg-slate-50 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500'
+                  }`}
+                />
+                {lastNameValidation.isValid && (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
+                {!lastNameValidation.isValid && touched.last_name && (
+                  <AlertCircle className="w-4 h-4 text-red-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
+              </div>
+              {!lastNameValidation.isValid && touched.last_name ? (
+                <span className="flex items-center gap-1 text-[0.725rem] text-red-600 font-semibold mt-1 animate-in fade-in duration-100">
+                  {lastNameValidation.error || 'Debe tener 3 a 40 letras.'}
+                </span>
+              ) : (
+                <span className="block text-[0.725rem] text-slate-500 mt-1 font-medium">
+                  Solo letras (3 a 40 car.).
+                </span>
+              )}
             </div>
           </div>
 
+          {/* Phone */}
           <div>
             <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
               Teléfono
             </label>
-            <input
-              type="text"
-              required
-              maxLength={17}
-              value={phone}
-              onChange={(e) => {
-                const phoneVal = e.target.value.replace(/[^0-9+\s]/g, '').slice(0, 17);
-                setPhone(phoneVal);
-              }}
-              className="w-full px-3.5 py-2.5 text-[0.9rem] bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 font-mono"
-            />
-            <span className="block text-[0.75rem] text-slate-500 mt-1 font-medium">
-              Formato internacional: +593 9X XXX XXXX (móvil Ecuador).
-            </span>
+            <div className="relative">
+              <input
+                type="text"
+                required
+                maxLength={17}
+                placeholder="+593 98 472 8192"
+                value={phone}
+                onBlur={() => setTouched({ ...touched, phone: true })}
+                onKeyDown={(e) => {
+                  // Prevent deleting the '+593' prefix
+                  if (
+                    e.key === 'Backspace' &&
+                    e.currentTarget.selectionStart !== null &&
+                    e.currentTarget.selectionStart <= 5 &&
+                    e.currentTarget.selectionEnd !== null &&
+                    e.currentTarget.selectionEnd <= 5
+                  ) {
+                    e.preventDefault();
+                  }
+                }}
+                onChange={(e) => {
+                  const formatted = formatEcuadorianPhone(e.target.value);
+                  setPhone(formatted);
+                }}
+                className={`w-full pl-3.5 pr-10 py-2.5 text-[0.9rem] rounded-xl text-slate-800 font-mono transition-all focus:outline-none ${
+                  phoneValidation.isValid
+                    ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
+                    : touched.phone
+                    ? 'border border-red-400 bg-red-50/30 focus:ring-2 focus:ring-red-500/20 focus:border-red-500'
+                    : 'border border-slate-200 bg-slate-50 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500'
+                }`}
+              />
+              {phoneValidation.isValid && (
+                <CheckCircle2 className="w-4.5 h-4.5 text-emerald-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              )}
+              {!phoneValidation.isValid && touched.phone && (
+                <AlertCircle className="w-4.5 h-4.5 text-red-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              )}
+            </div>
+            {!phoneValidation.isValid && touched.phone ? (
+              <span className="flex items-center gap-1 text-[0.75rem] text-red-600 font-semibold mt-1 animate-in fade-in duration-100">
+                <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+                {phoneValidation.error || 'Formato telefónico inválido (+593 9X XXX XXXX).'}
+              </span>
+            ) : (
+              <span className="block text-[0.75rem] text-slate-500 mt-1 font-medium">
+                Formato internacional: +593 9X XXX XXXX (móvil Ecuador).
+              </span>
+            )}
           </div>
 
           {/* Sanction toggle */}

@@ -19,6 +19,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
+import { validateEcuadorianCedula } from '../utils/validators';
+import { fetchClientAuditApi } from '../services/api';
 
 interface DriverHistoryTrip {
   id: string;
@@ -41,59 +43,6 @@ interface DriverProfile {
   total_trips: number;
   trips: DriverHistoryTrip[];
 }
-
-/**
- * Validates an Ecuadorian National Identity Card (Cédula de Identidad)
- * using the official Module 10 verification algorithm.
- */
-export const validateEcuadorianCedula = (cedula: string): { isValid: boolean; error?: string } => {
-  const clean = cedula.trim();
-
-  if (!/^\d{10}$/.test(clean)) {
-    return {
-      isValid: false,
-      error: 'La cédula debe tener exactamente 10 dígitos numéricos.',
-    };
-  }
-
-  const province = parseInt(clean.substring(0, 2), 10);
-  if (province < 1 || (province > 24 && province !== 30)) {
-    return {
-      isValid: false,
-      error: 'Código de provincia no válido (primeros 2 dígitos entre 01 y 24).',
-    };
-  }
-
-  const thirdDigit = parseInt(clean.charAt(2), 10);
-  if (thirdDigit >= 6) {
-    return {
-      isValid: false,
-      error: 'El tercer dígito debe ser menor a 6 para personas naturales.',
-    };
-  }
-
-  const coefficients = [2, 1, 2, 1, 2, 1, 2, 1, 2];
-  let sum = 0;
-
-  for (let i = 0; i < 9; i++) {
-    let val = parseInt(clean.charAt(i), 10) * coefficients[i];
-    if (val >= 10) val -= 9;
-    sum += val;
-  }
-
-  const remainder = sum % 10;
-  const expectedVerifier = remainder === 0 ? 0 : 10 - remainder;
-  const actualVerifier = parseInt(clean.charAt(9), 10);
-
-  if (expectedVerifier !== actualVerifier) {
-    return {
-      isValid: false,
-      error: 'Dígito verificador inválido (Módulo 10). La cédula ecuatoriana no existe o tiene errores de tipeo.',
-    };
-  }
-
-  return { isValid: true };
-};
 
 const SAMPLE_DATABASE: Record<string, DriverProfile> = {
   '0928374610': {
@@ -235,14 +184,14 @@ export const ReportsPage: React.FC = () => {
     }
   }, []);
 
-  const executeSearch = (cedula: string) => {
+  const executeSearch = async (cedula: string) => {
     const query = cedula.trim();
     if (!query) {
       showToast('Por favor ingresa un número de cédula para consultar.', 'warning', 5000);
       return;
     }
 
-    // Official Ecuadorian Module 10 validation
+    // Official Ecuadorian Module 10 validation from utils
     const validation = validateEcuadorianCedula(query);
     if (!validation.isValid) {
       showToast(
@@ -254,11 +203,21 @@ export const ReportsPage: React.FC = () => {
     }
 
     setLoading(true);
-    setTimeout(() => {
+    try {
+      // 1. Try real backend query
+      const response = await fetchClientAuditApi(query);
+      if (response.success && response.data) {
+        setSearchedProfile(response.data);
+        setHasSearched(true);
+        sessionStorage.setItem(SESSION_STORAGE_KEY, query);
+        showToast(`Historial telemático de ${response.data.full_name} cargado desde el servidor.`, 'success', 5000);
+        return;
+      }
+    } catch {
+      // 2. Fallback to mock database
       const found = SAMPLE_DATABASE[query];
       setSearchedProfile(found || null);
       setHasSearched(true);
-      setLoading(false);
 
       if (found) {
         sessionStorage.setItem(SESSION_STORAGE_KEY, query);
@@ -267,7 +226,9 @@ export const ReportsPage: React.FC = () => {
         sessionStorage.removeItem(SESSION_STORAGE_KEY);
         showToast('No se encontró ningún historial registrado para la cédula ingresada.', 'info', 5000);
       }
-    }, 250);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleQuickSelect = (id: string) => {
