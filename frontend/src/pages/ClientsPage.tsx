@@ -329,25 +329,42 @@ export const ClientsPage: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-[1.2rem] font-extrabold text-slate-900 tracking-tight">Directorio de Conductores</h1>
-          <p className="text-[0.9rem] text-slate-500 mt-0.5">Gestión de clientes y calificación de conducta por IA</p>
+      {/* Enterprise Header Banner */}
+      <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/90 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-5">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 border border-blue-200/80 flex items-center justify-center shadow-2xs flex-shrink-0">
+            <Users className="w-6 h-6 stroke-[2.2]" />
+          </div>
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[0.725rem] font-bold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-md border border-blue-200/80 font-mono shadow-2xs">
+                Gestión de Clientes • Conductores
+              </span>
+            </div>
+            <h1 className="text-[1.25rem] font-extrabold text-slate-900 tracking-tight">
+              Directorio de Conductores
+            </h1>
+            <p className="text-[0.875rem] text-slate-500 font-medium">
+              Administración de clientes, verificación de cédula y categorización de riesgo por IA
+            </p>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setFormData({ national_id: '', first_name: '', last_name: '', phone: '+593' });
-            setTouched({ national_id: false, first_name: false, last_name: false, phone: false });
-            setHasSubmitted(false);
-            setIsRegisterOpen(true);
-          }}
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[0.9rem] font-bold rounded-xl shadow-sm hover:shadow transition-all cursor-pointer"
-        >
-          <UserPlus className="w-4.5 h-4.5 stroke-[2.5]" />
-          Registrar Conductor
-        </button>
+
+        <div className="flex items-center gap-3 self-start md:self-center flex-shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setFormData({ national_id: '', first_name: '', last_name: '', phone: '+593' });
+              setTouched({ national_id: false, first_name: false, last_name: false, phone: false });
+              setHasSubmitted(false);
+              setIsRegisterOpen(true);
+            }}
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[0.875rem] font-bold rounded-xl shadow-sm hover:shadow transition-all cursor-pointer"
+          >
+            <UserPlus className="w-4.5 h-4.5 stroke-[2.5]" />
+            Registrar Conductor
+          </button>
+        </div>
       </div>
 
       {/* Main Table Card */}

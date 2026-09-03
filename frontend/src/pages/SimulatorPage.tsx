@@ -240,31 +240,35 @@ export const SimulatorPage: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <Cpu className="w-4.5 h-4.5 text-blue-600" />
-            <span className="text-[0.8rem] font-bold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-md border border-blue-200/80">
-              Dispositivo GPS Virtual / Emulador MQTT
-            </span>
+      {/* Enterprise Header Banner */}
+      <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/90 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-5">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 border border-blue-200/80 flex items-center justify-center shadow-2xs flex-shrink-0">
+            <Cpu className="w-6 h-6 stroke-[2.2]" />
           </div>
-          <h1 className="text-[1.25rem] font-extrabold text-slate-900 tracking-tight mt-1">
-            Simulador de Telemetría GPS en Vivo
-          </h1>
-          <p className="text-[0.9rem] text-slate-500 mt-0.5">
-            Demostración de inyección de tramas cinemáticas con mapa satelital y stream de datos
-          </p>
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[0.725rem] font-bold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-md border border-blue-200/80 font-mono shadow-2xs">
+                Emulador IoT • Protocolo MQTT
+              </span>
+            </div>
+            <h1 className="text-[1.25rem] font-extrabold text-slate-900 tracking-tight">
+              Simulador de Telemetría GPS
+            </h1>
+            <p className="text-[0.875rem] text-slate-500 font-medium">
+              Inyección de tramas cinemáticas en tiempo real, control de aceleración y streaming bidireccional
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 px-3.5 py-2 bg-white rounded-xl border border-slate-200/90 text-[0.85rem] font-bold text-slate-700 shadow-2xs">
-            <span className="relative flex h-2.5 w-2.5">
+        <div className="flex items-center gap-3 self-start md:self-center flex-shrink-0">
+          <div className="flex items-center gap-2 px-3.5 py-2 bg-slate-50 rounded-xl border border-slate-200/80 text-[0.825rem] font-bold text-slate-700 shadow-2xs">
+            <span className="relative flex h-2 w-2">
               {isConnected && (
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
               )}
               <span
-                className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+                className={`relative inline-flex rounded-full h-2 w-2 ${
                   isConnected ? 'bg-emerald-500' : 'bg-red-500'
                 }`}
               ></span>
@@ -273,7 +277,7 @@ export const SimulatorPage: React.FC = () => {
             <span>{isConnected ? 'WebSocket Online (:4000)' : 'Desconectado'}</span>
           </div>
 
-          <div className="px-3.5 py-2 bg-blue-50 text-blue-900 border border-blue-200/80 rounded-xl text-[0.85rem] font-mono font-bold shadow-2xs flex items-center gap-2">
+          <div className="px-3.5 py-2 bg-blue-50 text-blue-900 border border-blue-200/80 rounded-xl text-[0.825rem] font-mono font-bold shadow-2xs flex items-center gap-2">
             <Radio className="w-4 h-4 text-blue-600" />
             <span>Tramas:</span>
             <span className="font-extrabold text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-md">
