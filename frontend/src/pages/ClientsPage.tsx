@@ -68,8 +68,12 @@ export const ClientsPage: React.FC = () => {
       const mapped: ExtendedClientRecord[] = data.map((c: any) => {
         const completed = (c.rentals || []).filter((r: any) => r.status === 'COMPLETED');
         const totalCompleted = completed.length;
-        const highCount = completed.filter((r: any) => (r.risk_score || 0) >= 70).length;
-        const medCount = completed.filter((r: any) => (r.risk_score || 0) >= 40 && (r.risk_score || 0) < 70).length;
+        const highCount = completed.filter(
+          (r: any) => r.risk_score === 1 || (r.risk_score !== null && (r.risk_score || 0) >= 70)
+        ).length;
+        const medCount = completed.filter(
+          (r: any) => r.risk_score === 0 || (r.risk_score !== null && (r.risk_score || 0) >= 40 && (r.risk_score || 0) < 70)
+        ).length;
         const isSanctioned = highCount >= 1 || medCount >= 2;
         const riskLevel = totalCompleted === 0
           ? 'Sin Historial'

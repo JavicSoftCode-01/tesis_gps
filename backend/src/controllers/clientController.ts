@@ -36,8 +36,14 @@ export const getClients = async (_req: Request, res: Response): Promise<void> =>
       const getClientRiskWeight = (c: { rentals: Array<{ status: string; risk_score: number | null }> }) => {
         const completed = c.rentals.filter((r: { status: string }) => r.status === 'COMPLETED');
         if (completed.length === 0) return 1; // 1. Sin calificación de IA (Nuevos / primerizos) -> SIEMPRE PRIMERO
-        const highCount = completed.filter((r: { risk_score?: number | null }) => (r.risk_score || 0) >= 70).length;
-        const medCount = completed.filter((r: { risk_score?: number | null }) => (r.risk_score || 0) >= 40 && (r.risk_score || 0) < 70).length;
+        const highCount = completed.filter(
+          (r: { risk_score?: number | null }) =>
+            r.risk_score === 1 || (r.risk_score !== null && (r.risk_score || 0) >= 70)
+        ).length;
+        const medCount = completed.filter(
+          (r: { risk_score?: number | null }) =>
+            r.risk_score === 0 || (r.risk_score !== null && (r.risk_score || 0) >= 40 && (r.risk_score || 0) < 70)
+        ).length;
 
         if (highCount >= 1 || medCount >= 2) return 4; // 4. Dado de baja / Riesgo Alto -> ÚLTIMO
         if (medCount === 1) return 3; // 3. Advertencia (Riesgo Medio)
