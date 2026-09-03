@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
 import { validateEcuadorianCedula } from '../utils/validators';
-import { fetchClientAuditApi } from '../services/api';
+import { fetchClientAuditApi, fetchClientsApi, Client } from '../services/api';
 import {
   sanitizeNumericInput,
   containsThreatVector,
@@ -48,127 +48,6 @@ interface DriverProfile {
   trips: DriverHistoryTrip[];
 }
 
-const SAMPLE_DATABASE: Record<string, DriverProfile> = {
-  '0928374610': {
-    national_id: '0928374610',
-    full_name: 'Carlos Mendoza Ramos',
-    phone: '+593 98 472 8192',
-    overall_risk: 'Riesgo Alto',
-    risk_score: 88,
-    total_trips: 6,
-    trips: [
-      {
-        id: 'trp-101',
-        date: '2026-08-30 18:42',
-        vehicle_name: 'Toyota Hilux 4x4 D-Cab',
-        license_plate: 'GBA-4821',
-        max_speed: 138,
-        avg_speed: 78,
-        hard_braking_count: 11,
-        sudden_accel_count: 8,
-        trip_risk_level: 'Riesgo Alto',
-      },
-      {
-        id: 'trp-102',
-        date: '2026-08-22 14:15',
-        vehicle_name: 'Chevrolet D-Max V6 High Country',
-        license_plate: 'PCK-9012',
-        max_speed: 124,
-        avg_speed: 71,
-        hard_braking_count: 7,
-        sudden_accel_count: 5,
-        trip_risk_level: 'Riesgo Alto',
-      },
-      {
-        id: 'trp-103',
-        date: '2026-08-10 09:30',
-        vehicle_name: 'Kia Sportage GT-Line',
-        license_plate: 'GSE-3341',
-        max_speed: 98,
-        avg_speed: 58,
-        hard_braking_count: 4,
-        sudden_accel_count: 3,
-        trip_risk_level: 'Riesgo Medio',
-      },
-    ],
-  },
-  '0912837465': {
-    national_id: '0912837465',
-    full_name: 'Andrea Vallejo Castro',
-    phone: '+593 99 123 4567',
-    overall_risk: 'Riesgo Bajo',
-    risk_score: 18,
-    total_trips: 12,
-    trips: [
-      {
-        id: 'trp-201',
-        date: '2026-08-31 11:20',
-        vehicle_name: 'Hyundai Tucson Limited AWD',
-        license_plate: 'AFK-7128',
-        max_speed: 74,
-        avg_speed: 42,
-        hard_braking_count: 0,
-        sudden_accel_count: 0,
-        trip_risk_level: 'Riesgo Bajo',
-      },
-      {
-        id: 'trp-202',
-        date: '2026-08-15 16:05',
-        vehicle_name: 'Toyota Hilux 4x4 D-Cab',
-        license_plate: 'GBA-4821',
-        max_speed: 82,
-        avg_speed: 46,
-        hard_braking_count: 1,
-        sudden_accel_count: 0,
-        trip_risk_level: 'Riesgo Bajo',
-      },
-      {
-        id: 'trp-203',
-        date: '2026-07-28 08:50',
-        vehicle_name: 'Nissan Frontier PRO-4X',
-        license_plate: 'GSK-1190',
-        max_speed: 68,
-        avg_speed: 39,
-        hard_braking_count: 0,
-        sudden_accel_count: 1,
-        trip_risk_level: 'Riesgo Bajo',
-      },
-    ],
-  },
-  '1728394014': {
-    national_id: '1728394014',
-    full_name: 'Jorge Salazar Peña',
-    phone: '+593 97 888 1290',
-    overall_risk: 'Riesgo Medio',
-    risk_score: 54,
-    total_trips: 4,
-    trips: [
-      {
-        id: 'trp-301',
-        date: '2026-08-29 19:10',
-        vehicle_name: 'Nissan Frontier PRO-4X',
-        license_plate: 'GSK-1190',
-        max_speed: 106,
-        avg_speed: 61,
-        hard_braking_count: 4,
-        sudden_accel_count: 3,
-        trip_risk_level: 'Riesgo Medio',
-      },
-      {
-        id: 'trp-302',
-        date: '2026-08-11 13:40',
-        vehicle_name: 'Chevrolet D-Max V6 High Country',
-        license_plate: 'PCK-9012',
-        max_speed: 95,
-        avg_speed: 53,
-        hard_braking_count: 3,
-        sudden_accel_count: 2,
-        trip_risk_level: 'Riesgo Medio',
-      },
-    ],
-  },
-};
-
 const SESSION_STORAGE_KEY = 'fleettrack_last_searched_cedula';
 
 export const ReportsPage: React.FC = () => {
@@ -177,14 +56,21 @@ export const ReportsPage: React.FC = () => {
   const [searchedProfile, setSearchedProfile] = useState<DriverProfile | null>(null);
   const [hasSearched, setHasSearched] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
+  const [registeredDrivers, setRegisteredDrivers] = useState<Client[]>([]);
 
-  // Restore search query on page refresh
+  // Load real registered drivers from database
+  useEffect(() => {
+    fetchClientsApi()
+      .then((data) => setRegisteredDrivers(data.slice(0, 5)))
+      .catch(() => {});
+  }, []);
+
+  // Restore search query on page refresh if available in database
   useEffect(() => {
     const savedCedula = sessionStorage.getItem(SESSION_STORAGE_KEY);
-    if (savedCedula && SAMPLE_DATABASE[savedCedula]) {
+    if (savedCedula) {
       setSearchId(savedCedula);
-      setSearchedProfile(SAMPLE_DATABASE[savedCedula]);
-      setHasSearched(true);
+      executeSearch(savedCedula);
     }
   }, []);
 
@@ -208,28 +94,22 @@ export const ReportsPage: React.FC = () => {
 
     setLoading(true);
     try {
-      // 1. Try real backend query
       const response = await fetchClientAuditApi(query);
       if (response.success && response.data) {
         setSearchedProfile(response.data);
         setHasSearched(true);
         sessionStorage.setItem(SESSION_STORAGE_KEY, query);
-        showToast(`Historial telemático de ${response.data.full_name} cargado desde el servidor.`, 'success', 5000);
-        return;
-      }
-    } catch {
-      // 2. Fallback to mock database
-      const found = SAMPLE_DATABASE[query];
-      setSearchedProfile(found || null);
-      setHasSearched(true);
-
-      if (found) {
-        sessionStorage.setItem(SESSION_STORAGE_KEY, query);
-        showToast(`Historial telemático de ${found.full_name} cargado correctamente.`, 'success', 5000);
+        showToast(`Historial telemático de ${response.data.full_name} auditado en tiempo real.`, 'success', 5000);
       } else {
-        sessionStorage.removeItem(SESSION_STORAGE_KEY);
-        showToast('No se encontró ningún historial registrado para la cédula ingresada.', 'info', 5000);
+        setSearchedProfile(null);
+        setHasSearched(true);
+        showToast('No se encontró ningún conductor registrado con la cédula ingresada.', 'info', 5000);
       }
+    } catch (err: unknown) {
+      setSearchedProfile(null);
+      setHasSearched(true);
+      const errorMsg = (err as any)?.response?.data?.error || 'No se encontró ningún historial registrado para la cédula ingresada.';
+      showToast(errorMsg, 'error', 5000);
     } finally {
       setLoading(false);
     }
@@ -324,31 +204,22 @@ export const ReportsPage: React.FC = () => {
             </button>
           </div>
 
-          {/* Quick Interactive Tags / Pills */}
-          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1 text-[0.85rem] text-slate-500">
-            <span className="font-semibold text-slate-600">Recientes:</span>
-            <button
-              type="button"
-              onClick={() => handleQuickSelect('0928374610')}
-              className="px-3 py-1 rounded-xl bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 font-semibold transition-all shadow-2xs cursor-pointer"
-            >
-              0928374610 • Carlos Mendoza Ramos
-            </button>
-            <button
-              type="button"
-              onClick={() => handleQuickSelect('0912837465')}
-              className="px-3 py-1 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 font-semibold transition-all shadow-2xs cursor-pointer"
-            >
-              0912837465 • Andrea Vallejo Castro
-            </button>
-            <button
-              type="button"
-              onClick={() => handleQuickSelect('1728394014')}
-              className="px-3 py-1 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 font-semibold transition-all shadow-2xs cursor-pointer"
-            >
-              1728394014 • Jorge Salazar Peña
-            </button>
-          </div>
+          {/* Quick Interactive Tags / Pills from Database */}
+          {registeredDrivers.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1 text-[0.85rem] text-slate-500">
+              <span className="font-semibold text-slate-600">Conductores en Sistema:</span>
+              {registeredDrivers.map((driver) => (
+                <button
+                  key={driver.id}
+                  type="button"
+                  onClick={() => handleQuickSelect(driver.national_id)}
+                  className="px-3 py-1 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 font-semibold transition-all shadow-2xs cursor-pointer"
+                >
+                  {driver.national_id} • {driver.first_name} {driver.last_name}
+                </button>
+              ))}
+            </div>
+          )}
         </form>
       </div>
 

@@ -18,7 +18,12 @@ import ConfirmDeleteModal from '../components/modals/ConfirmDeleteModal';
 import BaseModal from '../components/common/BaseModal';
 import Pagination from '../components/common/Pagination';
 import { useToast } from '../context/ToastContext';
-import { createClientApi } from '../services/api';
+import {
+  fetchClientsApi,
+  createClientApi,
+  updateClientApi,
+  deleteClientApi,
+} from '../services/api';
 import {
   validateEcuadorianCedula,
   validatePersonName,
@@ -34,66 +39,17 @@ import {
 export interface ExtendedClientRecord extends ExtendedClient {
   high_risk_count?: number;
   medium_risk_count?: number;
+  rentals?: any[];
 }
 
 type FilterTabType = 'ALL' | 'RELIABLE' | 'MEDIUM' | 'HIGH';
 
 const PAGE_SIZE = 6;
 
-const INITIAL_CLIENTS: ExtendedClientRecord[] = [
-  {
-    id: 'c-001',
-    national_id: '0928374610',
-    first_name: 'Carlos',
-    last_name: 'Mendoza Ramos',
-    phone: '+593 98 472 8192',
-    is_active: true,
-    risk_level: 'Alto',
-    is_sanctioned: true,
-    high_risk_count: 1,
-    medium_risk_count: 0,
-  },
-  {
-    id: 'c-002',
-    national_id: '0912837465',
-    first_name: 'Andrea',
-    last_name: 'Vallejo Castro',
-    phone: '+593 99 123 4567',
-    is_active: true,
-    risk_level: 'Bajo',
-    is_sanctioned: false,
-    high_risk_count: 0,
-    medium_risk_count: 0,
-  },
-  {
-    id: 'c-003',
-    national_id: '1728394014',
-    first_name: 'Jorge',
-    last_name: 'Salazar Peña',
-    phone: '+593 97 888 1290',
-    is_active: true,
-    risk_level: 'Medio',
-    is_sanctioned: true,
-    high_risk_count: 0,
-    medium_risk_count: 2,
-  },
-  {
-    id: 'c-004',
-    national_id: '0956712343',
-    first_name: 'Paola',
-    last_name: 'Zambrano Mora',
-    phone: '+593 96 345 6789',
-    is_active: true,
-    risk_level: 'Medio',
-    is_sanctioned: false,
-    high_risk_count: 0,
-    medium_risk_count: 1,
-  },
-];
-
 export const ClientsPage: React.FC = () => {
   const { showToast } = useToast();
-  const [clients, setClients] = useState<ExtendedClientRecord[]>(INITIAL_CLIENTS);
+  const [clients, setClients] = useState<ExtendedClientRecord[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterTab, setFilterTab] = useState<FilterTabType>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
@@ -101,6 +57,38 @@ export const ClientsPage: React.FC = () => {
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<ExtendedClientRecord | null>(null);
   const [deletingClient, setDeletingClient] = useState<ExtendedClientRecord | null>(null);
+
+  // Load clients from relational database
+  const loadClients = async () => {
+    try {
+      setLoading(true);
+      const data = await fetchClientsApi();
+      const mapped: ExtendedClientRecord[] = data.map((c: any) => {
+        const completed = (c.rentals || []).filter((r: any) => r.status === 'COMPLETED');
+        const highCount = completed.filter((r: any) => (r.risk_score || 0) >= 70).length;
+        const medCount = completed.filter((r: any) => (r.risk_score || 0) >= 40 && (r.risk_score || 0) < 70).length;
+        const isSanctioned = highCount >= 1 || medCount >= 2;
+        const riskLevel = isSanctioned ? 'Alto' : medCount === 1 ? 'Medio' : 'Bajo';
+
+        return {
+          ...c,
+          high_risk_count: highCount,
+          medium_risk_count: medCount,
+          is_sanctioned: isSanctioned,
+          risk_level: riskLevel,
+        };
+      });
+      setClients(mapped);
+    } catch {
+      showToast('Error al conectar con la base de datos de conductores.', 'error', 4000);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadClients();
+  }, []);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -207,7 +195,7 @@ export const ClientsPage: React.FC = () => {
     lastNameValidation.isValid &&
     phoneValidation.isValid;
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setHasSubmitted(true);
 
@@ -215,88 +203,65 @@ export const ClientsPage: React.FC = () => {
       return;
     }
 
-    // Check duplicate Cedula locally
-    const duplicateCedula = clients.some(
-      (c) => c.national_id.trim() === formData.national_id.trim() && c.is_active !== false
-    );
-    if (duplicateCedula) {
-      showToast(`Esta cédula ya existe en el registro (${formData.national_id}).`, 'error', 5000);
-      return;
+    try {
+      const created = await createClientApi({
+        national_id: formData.national_id.trim(),
+        first_name: formData.first_name.trim(),
+        last_name: formData.last_name.trim(),
+        phone: formData.phone.trim(),
+      });
+
+      const mappedCreated: ExtendedClientRecord = {
+        ...created,
+        is_active: true,
+        risk_level: 'Bajo',
+        is_sanctioned: false,
+        high_risk_count: 0,
+        medium_risk_count: 0,
+      };
+
+      setClients([mappedCreated, ...clients]);
+      setFormData({ national_id: '', first_name: '', last_name: '', phone: '+593' });
+      setTouched({ national_id: false, first_name: false, last_name: false, phone: false });
+      setHasSubmitted(false);
+      setIsRegisterOpen(false);
+      setCurrentPage(1);
+      showToast(`Conductor ${mappedCreated.first_name} ${mappedCreated.last_name} registrado exitosamente.`, 'success', 5000);
+    } catch (err: unknown) {
+      const errorMsg = (err as any)?.response?.data?.error || 'Error al registrar el conductor.';
+      showToast(errorMsg, 'error', 5000);
     }
-
-    // Check duplicate Phone locally
-    const duplicatePhone = clients.some(
-      (c) => c.phone.trim() === formData.phone.trim() && c.is_active !== false
-    );
-    if (duplicatePhone) {
-      showToast(`Este número de teléfono ya existe en el registro (${formData.phone}).`, 'error', 5000);
-      return;
-    }
-
-    const newClient: ExtendedClientRecord = {
-      id: `c-${Date.now().toString().slice(-4)}`,
-      national_id: formData.national_id.trim(),
-      first_name: formData.first_name.trim(),
-      last_name: formData.last_name.trim(),
-      phone: formData.phone.trim(),
-      is_active: true,
-      risk_level: 'Bajo',
-      is_sanctioned: false,
-      high_risk_count: 0,
-      medium_risk_count: 0,
-    };
-
-    // Attempt to persist on backend
-    createClientApi({
-      national_id: newClient.national_id,
-      first_name: newClient.first_name,
-      last_name: newClient.last_name,
-      phone: newClient.phone,
-    }).catch((err: unknown) => {
-      console.warn('[ClientsPage] Backend offline or conflict:', err);
-    });
-
-    setClients([newClient, ...clients]);
-    setFormData({ national_id: '', first_name: '', last_name: '', phone: '+593' });
-    setTouched({ national_id: false, first_name: false, last_name: false, phone: false });
-    setHasSubmitted(false);
-    setIsRegisterOpen(false);
-    setCurrentPage(1);
-    showToast(`Conductor ${newClient.first_name} ${newClient.last_name} registrado exitosamente.`, 'success', 5000);
   };
 
-  const handleSaveEdit = (updated: ExtendedClient) => {
-    // Check duplicate Cedula in others
-    const duplicateCedula = clients.some(
-      (c) => c.id !== updated.id && c.national_id.trim() === updated.national_id.trim() && c.is_active !== false
-    );
-    if (duplicateCedula) {
-      showToast(`Ya existe otro conductor con la cédula ${updated.national_id}.`, 'error', 5000);
-      return;
-    }
+  const handleSaveEdit = async (updated: ExtendedClient) => {
+    try {
+      const saved = await updateClientApi(updated.id, {
+        first_name: updated.first_name.trim(),
+        last_name: updated.last_name.trim(),
+        phone: updated.phone.trim(),
+      });
 
-    // Check duplicate Phone in others
-    const duplicatePhone = clients.some(
-      (c) => c.id !== updated.id && c.phone.trim() === updated.phone.trim() && c.is_active !== false
-    );
-    if (duplicatePhone) {
-      showToast(`Ya existe otro conductor con el teléfono ${updated.phone}.`, 'error', 5000);
-      return;
-    }
-
-    setClients((prev) =>
-      prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c))
-    );
-    showToast('Datos del conductor actualizados correctamente.', 'success', 4000);
-  };
-
-  const handleConfirmDelete = () => {
-    if (deletingClient) {
       setClients((prev) =>
-        prev.map((c) => (c.id === deletingClient.id ? { ...c, is_active: false } : c))
+        prev.map((c) => (c.id === saved.id ? { ...c, ...saved } : c))
       );
-      showToast(`Conductor ${deletingClient.first_name} ${deletingClient.last_name} eliminado.`, 'info', 4000);
-      setDeletingClient(null);
+      showToast('Datos del conductor actualizados en la base de datos.', 'success', 4000);
+    } catch (err: unknown) {
+      const errorMsg = (err as any)?.response?.data?.error || 'Error al actualizar el conductor.';
+      showToast(errorMsg, 'error', 5000);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (deletingClient) {
+      try {
+        await deleteClientApi(deletingClient.id);
+        setClients((prev) => prev.filter((c) => c.id !== deletingClient.id));
+        showToast(`Conductor ${deletingClient.first_name} ${deletingClient.last_name} dado de baja.`, 'info', 4000);
+        setDeletingClient(null);
+      } catch (err: unknown) {
+        const errorMsg = (err as any)?.response?.data?.error || 'Error al dar de baja al conductor.';
+        showToast(errorMsg, 'error', 5000);
+      }
     }
   };
 
@@ -506,10 +471,22 @@ export const ClientsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {paginatedClients.length === 0 ? (
+              {loading ? (
                 <tr>
                   <td colSpan={5} className="px-6 py-12 text-center text-slate-400 text-[0.9rem]">
-                    No se encontraron conductores en este filtro.
+                    Cargando conductores desde la base de datos...
+                  </td>
+                </tr>
+              ) : clients.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-6 py-12 text-center text-slate-400 text-[0.9rem]">
+                    No hay conductores registrados en la plataforma. Haz clic en '+ Registrar Conductor' para agregar el primero.
+                  </td>
+                </tr>
+              ) : paginatedClients.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-6 py-12 text-center text-slate-400 text-[0.9rem]">
+                    No se encontraron conductores en este filtro o búsqueda.
                   </td>
                 </tr>
               ) : (

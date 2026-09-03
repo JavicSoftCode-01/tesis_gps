@@ -177,3 +177,12 @@ export const validateEcuadorianLicensePlate = (plate: string): ValidationResult 
 
   return { isValid: true };
 };
+
+/**
+ * Formats clean characters into canonical ANT license plate format: ABC-1234.
+ */
+export const formatEcuadorianLicensePlate = (plate: string): string => {
+  const clean = plate.replace(/[\s-]/g, '').toUpperCase();
+  if (clean.length <= 3) return clean;
+  return `${clean.slice(0, 3)}-${clean.slice(3, 7)}`;
+};

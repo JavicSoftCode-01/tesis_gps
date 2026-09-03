@@ -176,3 +176,32 @@ export const endRental = async (req: Request, res: Response): Promise<void> => {
     });
   }
 };
+
+/**
+ * GET /api/rentals/active
+ * Retrieves all currently active rental contracts with driver, vehicle, and last telemetry.
+ */
+export const getActiveRentals = async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const activeRentals = await prisma.rental.findMany({
+      where: { status: 'ACTIVE' },
+      include: {
+        client: true,
+        vehicle: true,
+        telemetries: {
+          take: 1,
+          orderBy: { timestamp: 'desc' },
+        },
+      },
+      orderBy: { start_time: 'desc' },
+    });
+
+    res.status(200).json({
+      success: true,
+      data: activeRentals,
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Error fetching active rentals';
+    res.status(500).json({ success: false, error: message });
+  }
+};

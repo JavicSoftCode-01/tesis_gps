@@ -12,7 +12,9 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import rentalRoutes from './routes/rentalRoutes';
 import clientRoutes from './routes/clientRoutes';
+import vehicleRoutes from './routes/vehicleRoutes';
 import securityRoutes from './routes/securityRoutes';
+import systemRoutes from './routes/systemRoutes';
 import { processTelemetryUpdate } from './services/telemetryService';
 import { TelemetryPayload } from './types/telemetry';
 import {
@@ -50,7 +52,9 @@ app.get('/health', (_req: Request, res: Response): void => {
 // REST API Routes
 app.use('/api/rentals', rentalRoutes);
 app.use('/api/clients', clientRoutes);
+app.use('/api/vehicles', vehicleRoutes);
 app.use('/api/security', securityRoutes);
+app.use('/api/system', systemRoutes);
 
 // Real-Time WebSocket Telemetry Gateway
 io.on('connection', (socket: Socket): void => {

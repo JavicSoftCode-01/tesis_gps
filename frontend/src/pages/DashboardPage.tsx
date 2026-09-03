@@ -14,92 +14,19 @@ import {
   Sparkles,
   SlidersHorizontal,
   Navigation,
+  AlertCircle,
 } from 'lucide-react';
 import { LiveTrackingModal, ActiveRentalItem } from '../components/LiveTrackingModal';
 import NewRentalModal, { DriverOption, VehicleOption } from '../components/modals/NewRentalModal';
 import { socket, TelemetryPayload } from '../services/socketService';
-import { Rental } from '../services/api';
-
-const INITIAL_ACTIVE_RENTALS: ActiveRentalItem[] = [
-  {
-    id: 'c0a80101-0000-4000-8000-000000000001',
-    driver_name: 'Carlos Mendoza Ramos',
-    license_plate: 'GBA-4821',
-    vehicle_name: 'Toyota Hilux 4x4 D-Cab',
-    start_time: new Date(Date.now() - 24 * 60 * 1000 - 15 * 1000),
-    initial_lat: -2.149,
-    initial_lng: -79.593,
-  },
-  {
-    id: 'c0a80101-0000-4000-8000-000000000002',
-    driver_name: 'Andrea Vallejo Castro',
-    license_plate: 'PCK-9012',
-    vehicle_name: 'Chevrolet D-Max V6 High Country',
-    start_time: new Date(Date.now() - 58 * 60 * 1000 - 40 * 1000),
-    initial_lat: -2.146,
-    initial_lng: -79.59,
-  },
-  {
-    id: 'c0a80101-0000-4000-8000-000000000003',
-    driver_name: 'Jorge Salazar Peña',
-    license_plate: 'GSK-1190',
-    vehicle_name: 'Nissan Frontier Turbo PRO-4X',
-    start_time: new Date(Date.now() - 8 * 60 * 1000 - 20 * 1000),
-    initial_lat: -2.152,
-    initial_lng: -79.596,
-  },
-];
-
-const MOCK_DRIVERS: DriverOption[] = [
-  {
-    id: 'c-001',
-    national_id: '0928374610',
-    full_name: 'Carlos Mendoza Ramos',
-    phone: '+593 98 472 8192',
-    is_sanctioned: true,
-    risk_level: 'Alto',
-    high_risk_count: 1,
-    medium_risk_count: 0,
-  },
-  {
-    id: 'c-002',
-    national_id: '0912837465',
-    full_name: 'Andrea Vallejo Castro',
-    phone: '+593 99 123 4567',
-    is_sanctioned: false,
-    risk_level: 'Bajo',
-    high_risk_count: 0,
-    medium_risk_count: 0,
-  },
-  {
-    id: 'c-003',
-    national_id: '1728394014',
-    full_name: 'Jorge Salazar Peña',
-    phone: '+593 97 888 1290',
-    is_sanctioned: true,
-    risk_level: 'Medio',
-    high_risk_count: 0,
-    medium_risk_count: 2,
-  },
-  {
-    id: 'c-004',
-    national_id: '0956712343',
-    full_name: 'Paola Zambrano Mora',
-    phone: '+593 96 345 6789',
-    is_sanctioned: false,
-    risk_level: 'Medio',
-    high_risk_count: 0,
-    medium_risk_count: 1,
-  },
-];
-
-const MOCK_VEHICLES: VehicleOption[] = [
-  { id: 'v-001', license_plate: 'GBA-4821', brand: 'Toyota', model: 'Hilux 4x4', status: 'RENTED' },
-  { id: 'v-002', license_plate: 'PCK-9012', brand: 'Chevrolet', model: 'D-Max', status: 'RENTED' },
-  { id: 'v-003', license_plate: 'GSE-3341', brand: 'Kia', model: 'Sportage', status: 'AVAILABLE' },
-  { id: 'v-004', license_plate: 'AFK-7128', brand: 'Hyundai', model: 'Tucson AWD', status: 'AVAILABLE' },
-  { id: 'v-005', license_plate: 'GSK-1190', brand: 'Nissan', model: 'Frontier', status: 'RENTED' },
-];
+import {
+  Rental,
+  fetchActiveRentalsApi,
+  fetchClientsApi,
+  fetchVehiclesApi,
+} from '../services/api';
+import { useToast } from '../context/ToastContext';
+import { useServices } from '../context/ServicesContext';
 
 const formatDuration = (startTime: Date): string => {
   const elapsedSeconds = Math.max(0, Math.floor((Date.now() - startTime.getTime()) / 1000));
@@ -112,13 +39,84 @@ const formatDuration = (startTime: Date): string => {
 };
 
 export const DashboardPage: React.FC = () => {
-  const [rentals, setRentals] = useState<ActiveRentalItem[]>(INITIAL_ACTIVE_RENTALS);
+  const { showToast } = useToast();
+  const [rentals, setRentals] = useState<ActiveRentalItem[]>([]);
+  const [drivers, setDrivers] = useState<DriverOption[]>([]);
+  const [availableVehicles, setAvailableVehicles] = useState<VehicleOption[]>([]);
+  const [totalVehicles, setTotalVehicles] = useState<number>(0);
+  const [loading, setLoading] = useState<boolean>(true);
+  const { wsOnline, aiOnline } = useServices();
+
   const [selectedRental, setSelectedRental] = useState<ActiveRentalItem | null>(null);
   const [isRentalModalOpen, setIsRentalModalOpen] = useState<boolean>(false);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [filterMode, setFilterMode] = useState<'ALL' | 'MOVING' | 'STOPPED'>('ALL');
   const [, setTick] = useState<number>(0);
   const [liveSpeeds, setLiveSpeeds] = useState<Record<string, number>>({});
+
+  // 1. Load active rentals and resources from real database
+  const loadDashboardData = async () => {
+    try {
+      setLoading(true);
+      const [activeRentalsData, clientsData, vehiclesData] = await Promise.all([
+        fetchActiveRentalsApi(),
+        fetchClientsApi(),
+        fetchVehiclesApi(),
+      ]);
+
+      // Map Active Rentals
+      const mappedRentals: ActiveRentalItem[] = activeRentalsData.map((r) => ({
+        id: r.id,
+        driver_name: r.client ? `${r.client.first_name} ${r.client.last_name}` : 'Conductor Asignado',
+        license_plate: r.vehicle ? r.vehicle.license_plate : 'N/A',
+        vehicle_name: r.vehicle ? `${r.vehicle.brand} ${r.vehicle.model}` : 'Vehículo',
+        start_time: new Date(r.start_time),
+        initial_lat: r.telemetries?.[0]?.latitude || -2.149,
+        initial_lng: r.telemetries?.[0]?.longitude || -79.593,
+      }));
+      setRentals(mappedRentals);
+
+      // Map Drivers for NewRentalModal
+      const mappedDrivers: DriverOption[] = clientsData.map((c: any) => {
+        const completed = (c.rentals || []).filter((r: any) => r.status === 'COMPLETED');
+        const highCount = completed.filter((r: any) => (r.risk_score || 0) >= 70).length;
+        const medCount = completed.filter((r: any) => (r.risk_score || 0) >= 40 && (r.risk_score || 0) < 70).length;
+        const isSanctioned = highCount >= 1 || medCount >= 2;
+        return {
+          id: c.id,
+          national_id: c.national_id,
+          full_name: `${c.first_name} ${c.last_name}`,
+          phone: c.phone,
+          is_sanctioned: isSanctioned,
+          risk_level: isSanctioned ? 'Alto' : medCount === 1 ? 'Medio' : 'Bajo',
+          high_risk_count: highCount,
+          medium_risk_count: medCount,
+        };
+      });
+      setDrivers(mappedDrivers);
+
+      // Map Vehicles
+      setTotalVehicles(vehiclesData.length);
+      const availableOnly: VehicleOption[] = vehiclesData
+        .filter((v) => v.status === 'AVAILABLE')
+        .map((v) => ({
+          id: v.id,
+          license_plate: v.license_plate,
+          brand: v.brand,
+          model: v.model,
+          status: v.status,
+        }));
+      setAvailableVehicles(availableOnly);
+    } catch {
+      showToast('Error al sincronizar datos del Dashboard con la base de datos.', 'error', 4000);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadDashboardData();
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -141,25 +139,14 @@ export const DashboardPage: React.FC = () => {
     };
   }, []);
 
-  const handleRentalCompleted = (rentalId: string) => {
+  const handleRentalCompleted = async (rentalId: string) => {
     setRentals((prev) => prev.filter((r) => r.id !== rentalId));
+    await loadDashboardData();
   };
 
-  const handleRentalStarted = (newRental: Rental) => {
-    const driver = MOCK_DRIVERS.find((d) => d.id === newRental.client_id);
-    const vehicle = MOCK_VEHICLES.find((v) => v.id === newRental.vehicle_id);
-
-    const activeItem: ActiveRentalItem = {
-      id: newRental.id,
-      driver_name: driver ? driver.full_name : 'Cliente Registrado',
-      license_plate: vehicle ? vehicle.license_plate : 'VEH-001',
-      vehicle_name: vehicle ? `${vehicle.brand} ${vehicle.model}` : 'Vehículo Flota',
-      start_time: new Date(),
-      initial_lat: -2.149,
-      initial_lng: -79.593,
-    };
-
-    setRentals([activeItem, ...rentals]);
+  const handleRentalStarted = async (_newRental: Rental) => {
+    await loadDashboardData();
+    setIsRentalModalOpen(false);
   };
 
   const movingCount = rentals.filter((r) => (liveSpeeds[r.id] ?? 0) > 0).length;
@@ -183,9 +170,19 @@ export const DashboardPage: React.FC = () => {
       <div className="bg-white rounded-2xl p-6 sm:p-7 border border-slate-200/90 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6 relative overflow-hidden">
         <div className="space-y-1.5 z-10">
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[0.8rem] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80 shadow-2xs">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              Gateway Satelital Online (:4000)
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[0.8rem] font-bold shadow-2xs ${
+                wsOnline
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                  : 'bg-rose-50 text-rose-700 border border-rose-200/80'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  wsOnline ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
+                }`}
+              />
+              {wsOnline ? 'Gateway Satelital Online (:4000)' : 'Gateway Satelital Desconectado (:4000)'}
             </span>
             <span className="text-[0.85rem] font-semibold text-slate-400">• Base Milagro, Ecuador</span>
           </div>
@@ -219,12 +216,14 @@ export const DashboardPage: React.FC = () => {
             </span>
             <div className="flex items-baseline gap-2">
               <span className="text-[1.3rem] font-extrabold text-slate-900">{rentals.length}</span>
-              <span className="text-[0.85rem] font-bold text-slate-400">/ 5 en flota</span>
+              <span className="text-[0.85rem] font-bold text-slate-400">
+                / {totalVehicles > 0 ? `${totalVehicles} en flota` : '0 en flota'}
+              </span>
             </div>
             <div className="w-28 h-1.5 bg-slate-100 rounded-full overflow-hidden mt-1">
               <div
                 className="h-full bg-blue-600 rounded-full transition-all duration-300"
-                style={{ width: `${(rentals.length / 5) * 100}%` }}
+                style={{ width: `${totalVehicles > 0 ? Math.min(100, (rentals.length / totalVehicles) * 100) : 0}%` }}
               />
             </div>
           </div>
@@ -242,11 +241,22 @@ export const DashboardPage: React.FC = () => {
             <div className="flex items-baseline gap-2">
               <span className="text-[1.3rem] font-extrabold text-slate-900">2.0 seg</span>
             </div>
-            <span className="text-[0.8rem] font-semibold text-emerald-700 flex items-center gap-1.5">
-              <Wifi className="w-4 h-4 text-emerald-600" /> WebSocket Sincronizado
+            <span
+              className={`text-[0.8rem] font-semibold flex items-center gap-1.5 ${
+                wsOnline ? 'text-emerald-700' : 'text-slate-400'
+              }`}
+            >
+              <Wifi className="w-4 h-4 text-emerald-600" />
+              {wsOnline ? 'WebSocket Sincronizado' : 'Sin Conexión'}
             </span>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/70 flex items-center justify-center font-bold shadow-2xs">
+          <div
+            className={`w-11 h-11 rounded-xl border flex items-center justify-center font-bold shadow-2xs ${
+              wsOnline
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                : 'bg-slate-50 text-slate-500 border-slate-200'
+            }`}
+          >
             <Activity className="w-5.5 h-5.5 stroke-[2]" />
           </div>
         </div>
@@ -255,16 +265,26 @@ export const DashboardPage: React.FC = () => {
         <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
           <div className="space-y-1">
             <span className="text-[0.8rem] font-bold text-slate-400 uppercase tracking-wider block">
-              Motor de IA
+              Motor de IA (:8000)
             </span>
             <div className="flex items-baseline gap-2">
-              <span className="text-[1.3rem] font-extrabold text-slate-900">K-Means</span>
+              <span className="text-[1.3rem] font-extrabold text-slate-900">
+                {aiOnline ? 'K-Means Activo' : 'K-Means Inactivo'}
+              </span>
             </div>
-            <span className="text-[0.8rem] font-semibold text-purple-700 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-purple-600" /> 3 Clústeres de Riesgo
+            <span className={`text-[0.8rem] font-semibold flex items-center gap-1.5 ${aiOnline ? 'text-purple-700' : 'text-rose-600'}`}>
+              {aiOnline ? (
+                <>
+                  <Sparkles className="w-4 h-4 text-purple-600" /> Modelo 3 K-Means
+                </>
+              ) : (
+                <>
+                  <AlertCircle className="w-4 h-4 text-rose-600" /> Desconectado (:8000)
+                </>
+              )}
             </span>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-purple-50 text-purple-700 border border-purple-200/70 flex items-center justify-center font-bold shadow-2xs">
+          <div className={`w-11 h-11 rounded-xl border flex items-center justify-center font-bold shadow-2xs ${aiOnline ? 'bg-purple-50 text-purple-700 border-purple-200/70' : 'bg-rose-50 text-rose-700 border-rose-200/70'}`}>
             <ShieldCheck className="w-5.5 h-5.5 stroke-[2]" />
           </div>
         </div>
@@ -276,9 +296,13 @@ export const DashboardPage: React.FC = () => {
               Seguridad Operativa
             </span>
             <div className="flex items-baseline gap-2">
-              <span className="text-[1.3rem] font-extrabold text-emerald-600">Normal</span>
+              <span className={`text-[1.3rem] font-extrabold ${rentals.length > 0 ? 'text-emerald-600' : 'text-slate-600'}`}>
+                {rentals.length > 0 ? 'Normal' : 'En Espera'}
+              </span>
             </div>
-            <span className="text-[0.8rem] font-semibold text-slate-400">Sin incidentes críticos</span>
+            <span className="text-[0.8rem] font-semibold text-slate-400">
+              {rentals.length > 0 ? 'Flota activa en seguimiento' : 'Sin vehículos activos'}
+            </span>
           </div>
           <div className="w-11 h-11 rounded-xl bg-slate-50 text-slate-700 border border-slate-200 flex items-center justify-center font-bold shadow-2xs">
             <Navigation className="w-5.5 h-5.5 stroke-[2]" />
@@ -343,16 +367,23 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         {/* Fleet Cards Grid */}
-        {filteredRentals.length === 0 ? (
+        {loading ? (
+          <div className="bg-white rounded-2xl border border-dashed border-slate-200 p-12 text-center space-y-3 shadow-2xs">
+            <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto border border-blue-100 animate-pulse">
+              <Car className="w-6 h-6 stroke-[2]" />
+            </div>
+            <h3 className="text-[1rem] font-bold text-slate-700">Cargando flota activa desde el servidor...</h3>
+          </div>
+        ) : filteredRentals.length === 0 ? (
           <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center space-y-4 shadow-2xs">
             <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto border border-blue-100">
               <Car className="w-7 h-7 stroke-[2]" />
             </div>
             <div>
-              <h3 className="text-[1.1rem] font-extrabold text-slate-800">No se encontraron vehículos activos</h3>
+              <h3 className="text-[1.1rem] font-extrabold text-slate-800">No hay vehículos en ruta activa</h3>
               <p className="text-[0.85rem] text-slate-500 mt-0.5">
                 {rentals.length === 0
-                  ? 'No hay contratos de alquiler en ruta en este momento.'
+                  ? 'No hay contratos de alquiler activos en este momento.'
                   : 'Ningún vehículo coincide con el criterio de búsqueda.'}
               </p>
             </div>
@@ -503,8 +534,8 @@ export const DashboardPage: React.FC = () => {
         isOpen={isRentalModalOpen}
         onClose={() => setIsRentalModalOpen(false)}
         onRentalStarted={handleRentalStarted}
-        drivers={MOCK_DRIVERS}
-        vehicles={MOCK_VEHICLES}
+        drivers={drivers}
+        vehicles={availableVehicles}
       />
     </div>
   );

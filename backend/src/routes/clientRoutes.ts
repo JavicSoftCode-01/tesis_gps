@@ -6,7 +6,13 @@
  */
 
 import { Router } from 'express';
-import { getClients, createClient, getClientAuditByNationalId } from '../controllers/clientController';
+import {
+  getClients,
+  createClient,
+  updateClient,
+  deleteClient,
+  getClientAuditByNationalId,
+} from '../controllers/clientController';
 
 const router = Router();
 
@@ -18,5 +24,11 @@ router.get('/audit/:nationalId', getClientAuditByNationalId);
 
 // POST /api/clients - Register a new client with validations
 router.post('/', createClient);
+
+// PUT /api/clients/:id - Update client details
+router.put('/:id', updateClient);
+
+// DELETE /api/clients/:id - Retire a client
+router.delete('/:id', deleteClient);
 
 export default router;

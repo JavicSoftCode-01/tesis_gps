@@ -24,6 +24,7 @@ interface CreateClientDTO {
 export const getClients = async (_req: Request, res: Response): Promise<void> => {
   try {
     const clients = await prisma.client.findMany({
+      where: { is_active: true },
       include: {
         rentals: true,
       },
@@ -32,10 +33,10 @@ export const getClients = async (_req: Request, res: Response): Promise<void> =>
 
     // Ordenamiento por prioridad de riesgo: 1. Fiable -> 2. Advertencia (Medio) -> 3. Dado de baja (Alto)
     const sorted = [...clients].sort((a, b) => {
-      const getClientRiskWeight = (c: typeof a) => {
-        const completed = c.rentals.filter((r) => r.status === 'COMPLETED');
-        const highCount = completed.filter((r) => (r.risk_score || 0) >= 70).length;
-        const medCount = completed.filter((r) => (r.risk_score || 0) >= 40 && (r.risk_score || 0) < 70).length;
+      const getClientRiskWeight = (c: { rentals: Array<{ status: string; risk_score: number | null }> }) => {
+        const completed = c.rentals.filter((r: { status: string }) => r.status === 'COMPLETED');
+        const highCount = completed.filter((r: { risk_score?: number | null }) => (r.risk_score || 0) >= 70).length;
+        const medCount = completed.filter((r: { risk_score?: number | null }) => (r.risk_score || 0) >= 40 && (r.risk_score || 0) < 70).length;
 
         if (highCount >= 1 || medCount >= 2) return 3; // Dado de baja (último)
         if (medCount === 1) return 2; // Advertencia (intermedio)
@@ -234,6 +235,133 @@ export const createClient = async (req: Request, res: Response): Promise<void> =
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Error creating client';
+    res.status(500).json({ success: false, error: message });
+  }
+};
+
+/**
+ * PUT /api/clients/:id
+ * Updates client personal details (first_name, last_name, phone).
+ */
+export const updateClient = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rawId = req.params.id;
+    const clientId = Array.isArray(rawId) ? rawId[0] : rawId;
+
+    if (!clientId) {
+      res.status(400).json({ success: false, error: 'Client ID is required.' });
+      return;
+    }
+
+    const existing = await prisma.client.findUnique({
+      where: { id: clientId },
+    });
+
+    if (!existing || !existing.is_active) {
+      res.status(404).json({ success: false, error: 'Conductor no encontrado.' });
+      return;
+    }
+
+    const { first_name, last_name, phone } = req.body;
+
+    if (first_name) {
+      const check = validatePersonName(first_name, 'El nombre');
+      if (!check.isValid) {
+        res.status(400).json({ success: false, error: check.error });
+        return;
+      }
+    }
+
+    if (last_name) {
+      const check = validatePersonName(last_name, 'El apellido');
+      if (!check.isValid) {
+        res.status(400).json({ success: false, error: check.error });
+        return;
+      }
+    }
+
+    if (phone && phone.trim() !== existing.phone) {
+      const phoneCheck = validatePhoneNumber(phone);
+      if (!phoneCheck.isValid) {
+        res.status(400).json({ success: false, error: phoneCheck.error });
+        return;
+      }
+
+      const duplicatePhone = await prisma.client.findFirst({
+        where: { phone: phone.trim() },
+      });
+
+      if (duplicatePhone && duplicatePhone.id !== clientId) {
+        res.status(409).json({
+          success: false,
+          error: `Ya existe otro conductor registrado con el teléfono ${phone}.`,
+        });
+        return;
+      }
+    }
+
+    const updated = await prisma.client.update({
+      where: { id: clientId },
+      data: {
+        first_name: first_name ? first_name.trim() : undefined,
+        last_name: last_name ? last_name.trim() : undefined,
+        phone: phone ? phone.trim() : undefined,
+      },
+    });
+
+    res.status(200).json({
+      success: true,
+      data: updated,
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Error updating client';
+    res.status(500).json({ success: false, error: message });
+  }
+};
+
+/**
+ * DELETE /api/clients/:id
+ * Retires a client from the active directory.
+ */
+export const deleteClient = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rawId = req.params.id;
+    const clientId = Array.isArray(rawId) ? rawId[0] : rawId;
+
+    if (!clientId) {
+      res.status(400).json({ success: false, error: 'Client ID is required.' });
+      return;
+    }
+
+    const client = await prisma.client.findUnique({
+      where: { id: clientId },
+      include: { rentals: { where: { status: 'ACTIVE' } } },
+    });
+
+    if (!client || !client.is_active) {
+      res.status(404).json({ success: false, error: 'Conductor no encontrado.' });
+      return;
+    }
+
+    if (client.rentals.length > 0) {
+      res.status(400).json({
+        success: false,
+        error: 'No se puede dar de baja a un conductor con un contrato de alquiler activo.',
+      });
+      return;
+    }
+
+    await prisma.client.update({
+      where: { id: clientId },
+      data: { is_active: false },
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Conductor ${client.first_name} ${client.last_name} dado de baja satisfactoriamente.`,
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Error deleting client';
     res.status(500).json({ success: false, error: message });
   }
 };

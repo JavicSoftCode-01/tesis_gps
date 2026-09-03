@@ -6,9 +6,12 @@
  */
 
 import { Router } from 'express';
-import { startRental, endRental } from '../controllers/rentalController';
+import { startRental, endRental, getActiveRentals } from '../controllers/rentalController';
 
 const router = Router();
+
+// GET /api/rentals/active - Retrieve all active rental sessions
+router.get('/active', getActiveRentals);
 
 // POST /api/rentals - Start a new rental session
 router.post('/', startRental);

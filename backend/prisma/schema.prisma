@@ -15,6 +15,7 @@ model Client {
   first_name  String
   last_name   String
   phone       String
+  is_active   Boolean  @default(true)
   created_at  DateTime @default(now())
 
   rentals Rental[]
@@ -27,7 +28,11 @@ model Vehicle {
   license_plate String   @unique
   brand         String
   model         String
+  year          Int?
+  fuel_type     String?
   status        String   @default("AVAILABLE")
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now())
 
   rentals Rental[]
 

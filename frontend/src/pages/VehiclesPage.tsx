@@ -10,7 +10,13 @@ import {
   Trash2,
   AlertCircle,
 } from 'lucide-react';
-import { Vehicle } from '../services/api';
+import {
+  Vehicle,
+  fetchVehiclesApi,
+  createVehicleApi,
+  updateVehicleApi,
+  deleteVehicleApi,
+} from '../services/api';
 import EditVehicleModal from '../components/modals/EditVehicleModal';
 import ConfirmDeleteModal from '../components/modals/ConfirmDeleteModal';
 import BaseModal from '../components/common/BaseModal';
@@ -38,14 +44,6 @@ export interface VehicleRecord extends Vehicle {
 
 const PAGE_SIZE = 6;
 
-const INITIAL_VEHICLES: VehicleRecord[] = [
-  { id: 'v-001', license_plate: 'GBA-4821', brand: 'Toyota', model: 'Hilux 4x4 D-Cab', status: 'AVAILABLE', is_active: true, year: 2024, fuel_type: 'Diésel' },
-  { id: 'v-002', license_plate: 'PCK-9012', brand: 'Chevrolet', model: 'D-Max V6 High Country', status: 'RENTED', is_active: true, year: 2023, fuel_type: 'Diésel' },
-  { id: 'v-003', license_plate: 'GSE-3341', brand: 'Kia', model: 'Sportage GT-Line', status: 'AVAILABLE', is_active: true, year: 2024, fuel_type: 'Gasolina' },
-  { id: 'v-004', license_plate: 'AFK-7128', brand: 'Hyundai', model: 'Tucson Limited AWD', status: 'MAINTENANCE', is_active: true, year: 2022, fuel_type: 'Gasolina' },
-  { id: 'v-005', license_plate: 'GSK-1190', brand: 'Nissan', model: 'Frontier PRO-4X', status: 'RENTED', is_active: true, year: 2023, fuel_type: 'Diésel' },
-];
-
 const fuelOptions: SearchableSelectOption[] = [
   { value: 'Diésel', label: 'Diésel', keywords: ['diesel', 'combustible', 'petroleo'] },
   { value: 'Gasolina', label: 'Gasolina', keywords: ['gasolina', 'super', 'extra', 'ecopais'] },
@@ -55,7 +53,8 @@ const fuelOptions: SearchableSelectOption[] = [
 
 export const VehiclesPage: React.FC = () => {
   const { showToast } = useToast();
-  const [vehicles, setVehicles] = useState<VehicleRecord[]>(INITIAL_VEHICLES);
+  const [vehicles, setVehicles] = useState<VehicleRecord[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'AVAILABLE' | 'RENTED' | 'MAINTENANCE'>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
@@ -63,6 +62,23 @@ export const VehiclesPage: React.FC = () => {
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [deletingVehicle, setDeletingVehicle] = useState<VehicleRecord | null>(null);
+
+  // Load vehicles from relational database
+  const loadVehicles = async () => {
+    try {
+      setLoading(true);
+      const data = await fetchVehiclesApi();
+      setVehicles(data);
+    } catch {
+      showToast('Error al conectar con la base de datos de vehículos.', 'error', 4000);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadVehicles();
+  }, []);
 
   // Form State without preloaded values
   const [formData, setFormData] = useState<{
@@ -163,7 +179,7 @@ export const VehiclesPage: React.FC = () => {
     yearValidation.isValid &&
     formData.fuel_type.trim().length > 0;
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setHasSubmitted(true);
 
@@ -176,63 +192,61 @@ export const VehiclesPage: React.FC = () => {
 
     const formattedPlate = formatEcuadorianLicensePlate(formData.license_plate);
 
-    // Duplicate Check
-    const duplicate = vehicles.some(
-      (v) => v.license_plate.replace(/[\s-]/g, '') === formattedPlate.replace(/[\s-]/g, '') && v.is_active !== false
-    );
-    if (duplicate) {
-      showToast(`Esta placa vehicular ya existe en la flota (${formattedPlate}).`, 'error', 5000);
-      return;
+    try {
+      const created = await createVehicleApi({
+        license_plate: formattedPlate,
+        brand: formData.brand.trim(),
+        model: formData.model.trim(),
+        year: Number(formData.year) || undefined,
+        fuel_type: formData.fuel_type,
+        status: 'AVAILABLE',
+      });
+
+      setVehicles([created, ...vehicles]);
+      setFormData({ license_plate: '', brand: '', model: '', year: '', fuel_type: '' });
+      setTouched({ license_plate: false, brand: false, model: false, year: false });
+      setHasSubmitted(false);
+      setIsRegisterOpen(false);
+      setCurrentPage(1);
+      showToast(`Vehículo ${created.brand} ${created.model} (${created.license_plate}) incorporado exitosamente.`, 'success', 5000);
+    } catch (err: unknown) {
+      const errorMsg = (err as any)?.response?.data?.error || 'Error al registrar el vehículo.';
+      showToast(errorMsg, 'error', 5000);
     }
-
-    const newVehicle: VehicleRecord = {
-      id: `v-${Date.now().toString().slice(-4)}`,
-      license_plate: formattedPlate,
-      brand: formData.brand.trim(),
-      model: formData.model.trim(),
-      year: Number(formData.year) || 2024,
-      fuel_type: formData.fuel_type,
-      status: 'AVAILABLE',
-      is_active: true,
-    };
-
-    setVehicles([newVehicle, ...vehicles]);
-    setFormData({ license_plate: '', brand: '', model: '', year: '', fuel_type: '' });
-    setTouched({ license_plate: false, brand: false, model: false, year: false });
-    setHasSubmitted(false);
-    setIsRegisterOpen(false);
-    setCurrentPage(1);
-    showToast(`Vehículo ${newVehicle.brand} ${newVehicle.model} (${newVehicle.license_plate}) incorporado exitosamente.`, 'success', 5000);
   };
 
-  const handleSaveEdit = (updated: Vehicle) => {
+  const handleSaveEdit = async (updated: Vehicle) => {
     const formattedPlate = formatEcuadorianLicensePlate(updated.license_plate);
 
-    // Duplicate check on other vehicles
-    const duplicate = vehicles.some(
-      (v) =>
-        v.id !== updated.id &&
-        v.license_plate.replace(/[\s-]/g, '') === formattedPlate.replace(/[\s-]/g, '') &&
-        v.is_active !== false
-    );
-    if (duplicate) {
-      showToast(`Ya existe otro vehículo registrado con la placa ${formattedPlate}.`, 'error', 5000);
-      return;
-    }
+    try {
+      const saved = await updateVehicleApi(updated.id, {
+        license_plate: formattedPlate,
+        brand: updated.brand.trim(),
+        model: updated.model.trim(),
+        status: updated.status,
+      });
 
-    setVehicles((prev) =>
-      prev.map((v) => (v.id === updated.id ? { ...v, ...updated, license_plate: formattedPlate } : v))
-    );
-    showToast('Información del vehículo actualizada.', 'success', 4000);
+      setVehicles((prev) =>
+        prev.map((v) => (v.id === saved.id ? { ...v, ...saved } : v))
+      );
+      showToast('Información del vehículo actualizada en la base de datos.', 'success', 4000);
+    } catch (err: unknown) {
+      const errorMsg = (err as any)?.response?.data?.error || 'Error al actualizar el vehículo.';
+      showToast(errorMsg, 'error', 5000);
+    }
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (deletingVehicle) {
-      setVehicles((prev) =>
-        prev.map((v) => (v.id === deletingVehicle.id ? { ...v, is_active: false } : v))
-      );
-      showToast(`Vehículo ${deletingVehicle.brand} ${deletingVehicle.model} (${deletingVehicle.license_plate}) retirado de la flota.`, 'info', 4000);
-      setDeletingVehicle(null);
+      try {
+        await deleteVehicleApi(deletingVehicle.id);
+        setVehicles((prev) => prev.filter((v) => v.id !== deletingVehicle.id));
+        showToast(`Vehículo ${deletingVehicle.brand} ${deletingVehicle.model} (${deletingVehicle.license_plate}) retirado de la flota.`, 'info', 4000);
+        setDeletingVehicle(null);
+      } catch (err: unknown) {
+        const errorMsg = (err as any)?.response?.data?.error || 'Error al retirar el vehículo.';
+        showToast(errorMsg, 'error', 5000);
+      }
     }
   };
 
@@ -430,10 +444,22 @@ export const VehiclesPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {paginatedVehicles.length === 0 ? (
+              {loading ? (
                 <tr>
                   <td colSpan={5} className="px-6 py-12 text-center text-slate-400 text-[0.9rem]">
-                    No se encontraron vehículos que coincidan con la placa buscada.
+                    Cargando flota vehicular desde la base de datos...
+                  </td>
+                </tr>
+              ) : vehicles.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-6 py-12 text-center text-slate-400 text-[0.9rem]">
+                    No hay vehículos registrados en la flota. Haz clic en '+ Registrar Vehículo' para agregar el primero.
+                  </td>
+                </tr>
+              ) : paginatedVehicles.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-6 py-12 text-center text-slate-400 text-[0.9rem]">
+                    No se encontraron vehículos que coincidan con la búsqueda o filtro.
                   </td>
                 </tr>
               ) : (

@@ -17,6 +17,7 @@ import {
   ROUTE_KEY_LABELS,
 } from '../../security/routeSecurity';
 import { useSecurity } from '../../context/SecurityContext';
+import { useServices } from '../../context/ServicesContext';
 
 interface NavGroup {
   groupName: string;
@@ -31,6 +32,7 @@ interface NavGroup {
 export const MainLayout: React.FC = () => {
   const location = useLocation();
   const { tokens } = useSecurity();
+  const { wsOnline, aiOnline } = useServices();
 
   const navGroups: NavGroup[] = [
     {
@@ -165,25 +167,45 @@ export const MainLayout: React.FC = () => {
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                 <div className="flex items-center gap-2">
                   <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                    {wsOnline && aiOnline ? (
+                      <>
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                      </>
+                    ) : (
+                      <>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500" />
+                      </>
+                    )}
                   </span>
                   <span className="text-[0.8rem] font-bold text-slate-800">Servicios Conectados</span>
                 </div>
-                <Signal className="w-4 h-4 text-emerald-600" />
+                <Signal className={`w-4 h-4 ${wsOnline && aiOnline ? 'text-emerald-600' : 'text-slate-400'}`} />
               </div>
 
               <div className="flex justify-between items-center text-[0.775rem] text-slate-500 font-medium">
                 <span className="font-mono">WebSocket :4000</span>
-                <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md font-mono font-bold text-[0.725rem] border border-emerald-200/80 shadow-2xs">
-                  Online
+                <span
+                  className={`px-2 py-0.5 rounded-md font-mono font-bold text-[0.725rem] border shadow-2xs transition-colors duration-300 ${
+                    wsOnline
+                      ? 'text-emerald-700 bg-emerald-50 border-emerald-200/80'
+                      : 'text-rose-700 bg-rose-50 border-rose-200/80'
+                  }`}
+                >
+                  {wsOnline ? 'Online' : 'Offline'}
                 </span>
               </div>
 
               <div className="flex justify-between items-center text-[0.775rem] text-slate-500 font-medium">
                 <span className="font-mono">K-Means AI :8000</span>
-                <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md font-mono font-bold text-[0.725rem] border border-emerald-200/80 shadow-2xs">
-                  Online
+                <span
+                  className={`px-2 py-0.5 rounded-md font-mono font-bold text-[0.725rem] border shadow-2xs transition-colors duration-300 ${
+                    aiOnline
+                      ? 'text-emerald-700 bg-emerald-50 border-emerald-200/80'
+                      : 'text-rose-700 bg-rose-50 border-rose-200/80'
+                  }`}
+                >
+                  {aiOnline ? 'Online' : 'Offline'}
                 </span>
               </div>
             </div>

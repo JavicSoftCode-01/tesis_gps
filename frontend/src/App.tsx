@@ -8,6 +8,7 @@ import SimulatorPage from './pages/SimulatorPage';
 import ReportsPage from './pages/ReportsPage';
 import { ToastProvider } from './context/ToastContext';
 import { SecurityProvider, useSecurity } from './context/SecurityContext';
+import { ServicesProvider } from './context/ServicesContext';
 import SecurityRouteGuard from './security/SecurityRouteGuard';
 
 const AppRoutes: React.FC = () => {
@@ -48,9 +49,11 @@ export const App: React.FC = () => {
   return (
     <ToastProvider>
       <SecurityProvider>
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
+        <ServicesProvider>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </ServicesProvider>
       </SecurityProvider>
     </ToastProvider>
   );
