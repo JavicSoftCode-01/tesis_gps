@@ -14,7 +14,7 @@ import {
 
 export interface ExtendedClient extends Client {
   is_active?: boolean;
-  risk_level?: 'Bajo' | 'Medio' | 'Alto';
+  risk_level?: 'Bajo' | 'Medio' | 'Alto' | 'Sin Historial';
   is_sanctioned?: boolean;
 }
 

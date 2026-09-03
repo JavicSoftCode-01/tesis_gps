@@ -35,12 +35,13 @@ export const getClients = async (_req: Request, res: Response): Promise<void> =>
     const sorted = [...clients].sort((a, b) => {
       const getClientRiskWeight = (c: { rentals: Array<{ status: string; risk_score: number | null }> }) => {
         const completed = c.rentals.filter((r: { status: string }) => r.status === 'COMPLETED');
+        if (completed.length === 0) return 2; // Sin historial previo
         const highCount = completed.filter((r: { risk_score?: number | null }) => (r.risk_score || 0) >= 70).length;
         const medCount = completed.filter((r: { risk_score?: number | null }) => (r.risk_score || 0) >= 40 && (r.risk_score || 0) < 70).length;
 
-        if (highCount >= 1 || medCount >= 2) return 3; // Dado de baja (último)
-        if (medCount === 1) return 2; // Advertencia (intermedio)
-        return 1; // Fiable (primero)
+        if (highCount >= 1 || medCount >= 2) return 4; // Dado de baja (último)
+        if (medCount === 1) return 3; // Advertencia (intermedio)
+        return 1; // Fiable evaluado por IA (primero)
       };
 
       const diff = getClientRiskWeight(a) - getClientRiskWeight(b);
@@ -104,10 +105,17 @@ export const getClientAuditByNationalId = async (req: Request, res: Response): P
       return;
     }
 
+    const completedRentals = client.rentals.filter((r) => r.status === 'COMPLETED');
+    if (completedRentals.length === 0) {
+      res.status(404).json({
+        success: false,
+        error: `El conductor ${client.first_name} ${client.last_name} está registrado, pero aún no registra ningún contrato de alquiler finalizado con telemetría para auditar.`,
+      });
+      return;
+    }
+
     // Compute aggregated metrics for each completed trip
-    const trips = client.rentals
-      .filter((r) => r.status === 'COMPLETED')
-      .map((r) => {
+    const trips = completedRentals.map((r) => {
         const speeds = r.telemetries.map((t) => t.speed);
         const maxSpeed = speeds.length > 0 ? Math.max(...speeds) : 0;
         const avgSpeed = speeds.length > 0 ? Number((speeds.reduce((a, b) => a + b, 0) / speeds.length).toFixed(1)) : 0;
@@ -198,10 +206,10 @@ export const createClient = async (req: Request, res: Response): Promise<void> =
       where: { national_id: national_id.trim() },
     });
 
-    if (existingCedula) {
+    if (existingCedula && existingCedula.is_active) {
       res.status(409).json({
         success: false,
-        error: `Ya existe un conductor registrado con la cédula ${national_id}.`,
+        error: `Ya existe un conductor activo registrado con la cédula ${national_id}.`,
       });
       return;
     }
@@ -211,7 +219,7 @@ export const createClient = async (req: Request, res: Response): Promise<void> =
       where: { phone: phone.trim() },
     });
 
-    if (existingPhone) {
+    if (existingPhone && existingPhone.is_active && existingPhone.national_id !== national_id.trim()) {
       res.status(409).json({
         success: false,
         error: `Ya existe un conductor registrado con el teléfono ${phone}.`,
@@ -219,15 +227,29 @@ export const createClient = async (req: Request, res: Response): Promise<void> =
       return;
     }
 
-    // 7. Create client record
-    const client = await prisma.client.create({
-      data: {
-        national_id: national_id.trim(),
-        first_name: first_name.trim(),
-        last_name: last_name.trim(),
-        phone: phone.trim(),
-      },
-    });
+    // 7. Create or reactivate client record (Soft-delete recovery)
+    let client;
+    if (existingCedula && !existingCedula.is_active) {
+      client = await prisma.client.update({
+        where: { id: existingCedula.id },
+        data: {
+          first_name: first_name.trim(),
+          last_name: last_name.trim(),
+          phone: phone.trim(),
+          is_active: true,
+        },
+      });
+    } else {
+      client = await prisma.client.create({
+        data: {
+          national_id: national_id.trim(),
+          first_name: first_name.trim(),
+          last_name: last_name.trim(),
+          phone: phone.trim(),
+          is_active: true,
+        },
+      });
+    }
 
     res.status(201).json({
       success: true,

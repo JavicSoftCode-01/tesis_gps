@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Users,
+  Clock,
 } from 'lucide-react';
 import EditClientModal, { ExtendedClient } from '../components/modals/EditClientModal';
 import ConfirmDeleteModal from '../components/modals/ConfirmDeleteModal';
@@ -39,10 +40,11 @@ import {
 export interface ExtendedClientRecord extends ExtendedClient {
   high_risk_count?: number;
   medium_risk_count?: number;
+  total_completed_trips?: number;
   rentals?: any[];
 }
 
-type FilterTabType = 'ALL' | 'RELIABLE' | 'MEDIUM' | 'HIGH';
+type FilterTabType = 'ALL' | 'RELIABLE' | 'MEDIUM' | 'HIGH' | 'NO_HISTORY';
 
 const PAGE_SIZE = 6;
 
@@ -65,15 +67,23 @@ export const ClientsPage: React.FC = () => {
       const data = await fetchClientsApi();
       const mapped: ExtendedClientRecord[] = data.map((c: any) => {
         const completed = (c.rentals || []).filter((r: any) => r.status === 'COMPLETED');
+        const totalCompleted = completed.length;
         const highCount = completed.filter((r: any) => (r.risk_score || 0) >= 70).length;
         const medCount = completed.filter((r: any) => (r.risk_score || 0) >= 40 && (r.risk_score || 0) < 70).length;
         const isSanctioned = highCount >= 1 || medCount >= 2;
-        const riskLevel = isSanctioned ? 'Alto' : medCount === 1 ? 'Medio' : 'Bajo';
+        const riskLevel = totalCompleted === 0
+          ? 'Sin Historial'
+          : isSanctioned
+          ? 'Alto'
+          : medCount === 1
+          ? 'Medio'
+          : 'Bajo';
 
         return {
           ...c,
           high_risk_count: highCount,
           medium_risk_count: medCount,
+          total_completed_trips: totalCompleted,
           is_sanctioned: isSanctioned,
           risk_level: riskLevel,
         };
@@ -116,7 +126,12 @@ export const ClientsPage: React.FC = () => {
   // Filter active clients
   const activeClients = clients.filter((c) => c.is_active !== false);
 
-  const getClientCategory = (client: ExtendedClientRecord): 'HIGH' | 'MEDIUM' | 'RELIABLE' => {
+  const getClientCategory = (client: ExtendedClientRecord): 'HIGH' | 'MEDIUM' | 'RELIABLE' | 'NO_HISTORY' => {
+    const totalCompleted = client.total_completed_trips ?? (client.rentals || []).filter((r: any) => r.status === 'COMPLETED').length;
+    if (totalCompleted === 0 || client.risk_level === 'Sin Historial') {
+      return 'NO_HISTORY';
+    }
+
     const highCount = client.high_risk_count ?? (client.risk_level === 'Alto' ? 1 : 0);
     const medCount = client.medium_risk_count ?? (client.risk_level === 'Medio' ? 2 : 0);
 
@@ -134,14 +149,15 @@ export const ClientsPage: React.FC = () => {
   const countReliable = activeClients.filter((c) => getClientCategory(c) === 'RELIABLE').length;
   const countMedium = activeClients.filter((c) => getClientCategory(c) === 'MEDIUM').length;
   const countHigh = activeClients.filter((c) => getClientCategory(c) === 'HIGH').length;
+  const countNoHistory = activeClients.filter((c) => getClientCategory(c) === 'NO_HISTORY').length;
 
   // Prioritization Sorting:
-  // 1. Fiable (Rank 1 - First)
-  // 2. Riesgo Medio (Rank 2 - Middle)
-  // 3. Dado de Baja / Riesgo Alto (Rank 3 - Last)
-  // Inside the same rank, the newest items (earlier in activeClients) stay on top.
+  // 1. Fiable (Conductor evaluado con viajes seguros)
+  // 2. Sin Historial (Conductor nuevo registrado sin alquileres)
+  // 3. Riesgo Medio (Observación preventiva)
+  // 4. Dado de Baja / Riesgo Alto (Inhabilitado)
   const sortedClients = [...activeClients].sort((a, b) => {
-    const rankMap = { RELIABLE: 1, MEDIUM: 2, HIGH: 3 };
+    const rankMap = { RELIABLE: 1, NO_HISTORY: 2, MEDIUM: 3, HIGH: 4 };
     const rankA = rankMap[getClientCategory(a)];
     const rankB = rankMap[getClientCategory(b)];
     return rankA - rankB;
@@ -214,10 +230,12 @@ export const ClientsPage: React.FC = () => {
       const mappedCreated: ExtendedClientRecord = {
         ...created,
         is_active: true,
-        risk_level: 'Bajo',
+        risk_level: 'Sin Historial',
         is_sanctioned: false,
         high_risk_count: 0,
         medium_risk_count: 0,
+        total_completed_trips: 0,
+        rentals: [],
       };
 
       setClients([mappedCreated, ...clients]);
@@ -266,32 +284,42 @@ export const ClientsPage: React.FC = () => {
   };
 
   const renderRiskBadge = (client: ExtendedClientRecord) => {
+    const category = getClientCategory(client);
+
+    if (category === 'NO_HISTORY') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[0.85rem] font-semibold bg-slate-100 text-slate-600 border border-slate-200/90 whitespace-nowrap shadow-2xs">
+          <Clock className="w-4 h-4 text-slate-400 stroke-[2.2]" /> Sin Calificación IA
+        </span>
+      );
+    }
+
     const highCount = client.high_risk_count ?? (client.risk_level === 'Alto' ? 1 : 0);
     const medCount = client.medium_risk_count ?? (client.risk_level === 'Medio' ? 2 : 0);
 
     if (client.is_sanctioned || highCount >= 1) {
       return (
-        <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[0.85rem] font-bold bg-red-50 text-red-700 border border-red-200 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[0.85rem] font-bold bg-red-50 text-red-700 border border-red-200 whitespace-nowrap shadow-2xs">
           <ShieldAlert className="w-4 h-4 stroke-[2.2]" /> DADO DE BAJA (1x Riesgo Alto)
         </span>
       );
     }
     if (medCount >= 2) {
       return (
-        <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[0.85rem] font-bold bg-red-50 text-red-700 border border-red-200 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[0.85rem] font-bold bg-red-50 text-red-700 border border-red-200 whitespace-nowrap shadow-2xs">
           <ShieldAlert className="w-4 h-4 stroke-[2.2]" /> DADO DE BAJA (2x Riesgo Medio)
         </span>
       );
     }
     if (medCount === 1 || client.risk_level === 'Medio') {
       return (
-        <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[0.85rem] font-bold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[0.85rem] font-bold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap shadow-2xs">
           <AlertTriangle className="w-4 h-4 stroke-[2.2]" /> Advertencia (1/2 Riesgo Medio)
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[0.85rem] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[0.85rem] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap shadow-2xs">
         <ShieldCheck className="w-4 h-4 stroke-[2.2]" /> Conductor Fiable
       </span>
     );
@@ -433,7 +461,30 @@ export const ClientsPage: React.FC = () => {
               </span>
             </button>
 
-            {/* 4. Tab: Todos (At the right end) */}
+            {/* 4. Tab: Sin Historial (Nuevo) */}
+            <button
+              type="button"
+              onClick={() => setFilterTab('NO_HISTORY')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[0.85rem] font-bold transition-all cursor-pointer shadow-2xs ${
+                filterTab === 'NO_HISTORY'
+                  ? 'bg-slate-200 text-slate-900 border border-slate-300 ring-2 ring-slate-400/20'
+                  : 'bg-slate-100 text-slate-600 border border-slate-200/80 hover:bg-slate-200/70 hover:text-slate-900'
+              }`}
+            >
+              <Clock className="w-4 h-4 stroke-[2.2]" />
+              <span>Sin Historial</span>
+              <span
+                className={`ml-1 px-1.5 py-0.2 rounded-full text-xs font-mono font-extrabold ${
+                  filterTab === 'NO_HISTORY'
+                    ? 'bg-slate-300 text-slate-900'
+                    : 'bg-slate-200/80 text-slate-700'
+                }`}
+              >
+                {countNoHistory}
+              </span>
+            </button>
+
+            {/* 5. Tab: Todos (At the right end) */}
             <button
               type="button"
               onClick={() => setFilterTab('ALL')}
@@ -497,7 +548,15 @@ export const ClientsPage: React.FC = () => {
                       ? 'bg-emerald-50 text-emerald-800 border-emerald-200/80'
                       : category === 'MEDIUM'
                       ? 'bg-amber-50 text-amber-800 border-amber-200/80'
-                      : 'bg-red-50 text-red-800 border-red-200/80';
+                      : category === 'HIGH'
+                      ? 'bg-red-50 text-red-800 border-red-200/80'
+                      : 'bg-slate-100 text-slate-700 border-slate-200/80';
+
+                  const tripCount = client.total_completed_trips || 0;
+                  const subtitle =
+                    category === 'NO_HISTORY'
+                      ? 'Sin alquileres finalizados'
+                      : `Conductor Evaluado por IA (${tripCount} ${tripCount === 1 ? 'viaje' : 'viajes'})`;
 
                   return (
                     <tr key={client.id} className="hover:bg-slate-50/70 transition-colors">
@@ -514,7 +573,7 @@ export const ClientsPage: React.FC = () => {
                               {client.first_name} {client.last_name}
                             </div>
                             <div className="text-[0.8rem] text-slate-400 font-medium mt-0.5">
-                              Conductor Evaluado por IA
+                              {subtitle}
                             </div>
                           </div>
                         </div>

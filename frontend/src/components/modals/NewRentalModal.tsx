@@ -18,7 +18,7 @@ export interface DriverOption {
   full_name: string;
   phone?: string;
   is_sanctioned?: boolean;
-  risk_level?: 'Bajo' | 'Medio' | 'Alto';
+  risk_level?: 'Bajo' | 'Medio' | 'Alto' | 'Sin Historial';
   high_risk_count?: number;
   medium_risk_count?: number;
 }
@@ -95,6 +95,15 @@ export const getDriverSuspensionStatus = (driver: DriverOption): DriverSuspensio
     };
   }
 
+  if (driver.risk_level === 'Sin Historial') {
+    return {
+      isSuspended: false,
+      statusType: 'APPROVED',
+      badgeLabel: 'Sin Historial Previo',
+      reason: 'Conductor nuevo registrado en el sistema. Habilitado para apertura de alquiler.',
+    };
+  }
+
   return {
     isSuspended: false,
     statusType: 'APPROVED',
@@ -140,17 +149,36 @@ export const NewRentalModal: React.FC<NewRentalModalProps> = ({
             <span>{status.badgeLabel}</span>
           </span>
         );
-      case 'APPROVED':
+      case 'APPROVED': {
+        const isNew = status.badgeLabel.includes('Sin Historial');
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[0.85rem] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-            <ShieldCheck className="w-4 h-4 stroke-[2.2] text-emerald-600" />
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[0.85rem] font-bold border whitespace-nowrap ${
+              isNew
+                ? 'bg-slate-100 text-slate-700 border-slate-200'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            }`}
+          >
+            {isNew ? (
+              <ShieldCheck className="w-4 h-4 stroke-[2.2] text-slate-500" />
+            ) : (
+              <ShieldCheck className="w-4 h-4 stroke-[2.2] text-emerald-600" />
+            )}
             <span>{status.badgeLabel}</span>
           </span>
         );
+      }
     }
   };
 
-  const driverOptions: SearchableSelectOption[] = drivers.map((d) => {
+  // Strictly filter eligible drivers: ONLY 'Sin Historial Previo', 'Fiable', or 'Riesgo Medio'
+  // High Risk / Suspended drivers are hidden from the select
+  const eligibleDrivers = drivers.filter((d) => {
+    const status = getDriverSuspensionStatus(d);
+    return !status.isSuspended && d.risk_level !== 'Alto' && !d.is_sanctioned;
+  });
+
+  const driverOptions: SearchableSelectOption[] = eligibleDrivers.map((d) => {
     const status = getDriverSuspensionStatus(d);
     return {
       value: d.id,

@@ -35,20 +35,32 @@ export const startRental = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    // 1. Verify Client existence
+    // 1. Verify Client existence and active status
     const client = await prisma.client.findUnique({
       where: { id: client_id },
     });
 
-    if (!client) {
+    if (!client || !client.is_active) {
       res.status(404).json({
         success: false,
-        error: `Client with ID ${client_id} not found.`,
+        error: `El conductor solicitado no existe o ha sido dado de baja del sistema.`,
       });
       return;
     }
 
-    // 2. Validate Client Eligibility with AI Security Policy
+    // Ensure driver doesn't already have an active ongoing rental
+    const activeDriverRental = await prisma.rental.findFirst({
+      where: { client_id, status: 'ACTIVE' },
+    });
+    if (activeDriverRental) {
+      res.status(409).json({
+        success: false,
+        error: `El conductor ${client.first_name} ${client.last_name} ya tiene un vehículo en ruta activa. Debe finalizar el alquiler anterior antes de aperturar uno nuevo.`,
+      });
+      return;
+    }
+
+    // 2. Validate Client Eligibility with AI Security Policy (Blocks High Risk or repeated Medium Risk)
     const eligibility = await checkClientEligibility(client_id);
     if (!eligibility.eligible) {
       res.status(403).json({
@@ -63,31 +75,35 @@ export const startRental = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    // 3. Verify Vehicle status
+    // 3. Verify Vehicle status and availability
     const vehicle = await prisma.vehicle.findUnique({
       where: { id: vehicle_id },
     });
 
-    if (!vehicle) {
+    if (!vehicle || !vehicle.is_active) {
       res.status(404).json({
         success: false,
-        error: `Vehicle with ID ${vehicle_id} not found.`,
+        error: `El vehículo solicitado no existe o ha sido retirado de la flota.`,
       });
       return;
     }
 
-    if (vehicle.status === 'RENTED') {
+    if (vehicle.status !== 'AVAILABLE') {
       res.status(409).json({
         success: false,
-        error: `Vehicle ${vehicle.license_plate} is already currently rented.`,
+        error: `El vehículo ${vehicle.license_plate} no está disponible (Estado actual: ${vehicle.status}).`,
       });
       return;
     }
 
-    if (vehicle.status === 'MAINTENANCE') {
-      res.status(400).json({
+    // Ensure vehicle does not have any conflicting active rental
+    const activeVehicleRental = await prisma.rental.findFirst({
+      where: { vehicle_id, status: 'ACTIVE' },
+    });
+    if (activeVehicleRental) {
+      res.status(409).json({
         success: false,
-        error: `Vehicle ${vehicle.license_plate} is currently in maintenance and cannot be rented.`,
+        error: `El vehículo ${vehicle.license_plate} ya se encuentra asignado a una ruta activa.`,
       });
       return;
     }

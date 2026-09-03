@@ -56,12 +56,19 @@ export const ReportsPage: React.FC = () => {
   const [searchedProfile, setSearchedProfile] = useState<DriverProfile | null>(null);
   const [hasSearched, setHasSearched] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
+  const [searchError, setSearchError] = useState<string>('');
   const [registeredDrivers, setRegisteredDrivers] = useState<Client[]>([]);
 
-  // Load real registered drivers from database
+  // Load ONLY real drivers who actually have completed telemetry trips
   useEffect(() => {
     fetchClientsApi()
-      .then((data) => setRegisteredDrivers(data.slice(0, 5)))
+      .then((data: any[]) => {
+        const withCompletedTrips = data.filter((c) =>
+          c.rentals && c.rentals.some((r: any) => r.status === 'COMPLETED')
+        );
+        // Only show up to the 3 most recent records with completed rentals
+        setRegisteredDrivers(withCompletedTrips.slice(0, 3));
+      })
       .catch(() => {});
   }, []);
 
@@ -93,6 +100,7 @@ export const ReportsPage: React.FC = () => {
     }
 
     setLoading(true);
+    setSearchError('');
     try {
       const response = await fetchClientAuditApi(query);
       if (response.success && response.data) {
@@ -103,12 +111,14 @@ export const ReportsPage: React.FC = () => {
       } else {
         setSearchedProfile(null);
         setHasSearched(true);
+        setSearchError('No se encontró ningún conductor con historial finalizado.');
         showToast('No se encontró ningún conductor registrado con la cédula ingresada.', 'info', 5000);
       }
     } catch (err: unknown) {
       setSearchedProfile(null);
       setHasSearched(true);
       const errorMsg = (err as any)?.response?.data?.error || 'No se encontró ningún historial registrado para la cédula ingresada.';
+      setSearchError(errorMsg);
       showToast(errorMsg, 'error', 5000);
     } finally {
       setLoading(false);
@@ -124,6 +134,7 @@ export const ReportsPage: React.FC = () => {
     setSearchId('');
     setSearchedProfile(null);
     setHasSearched(false);
+    setSearchError('');
     sessionStorage.removeItem(SESSION_STORAGE_KEY);
     showToast('Filtro de consulta limpiado.', 'info', 3000);
   };
@@ -204,10 +215,10 @@ export const ReportsPage: React.FC = () => {
             </button>
           </div>
 
-          {/* Quick Interactive Tags / Pills from Database */}
+          {/* Quick Interactive Tags: Only the last 3 drivers with completed audit history */}
           {registeredDrivers.length > 0 && (
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1 text-[0.85rem] text-slate-500">
-              <span className="font-semibold text-slate-600">Conductores en Sistema:</span>
+              <span className="font-semibold text-slate-600">Reportes Recientes:</span>
               {registeredDrivers.map((driver) => (
                 <button
                   key={driver.id}
@@ -611,10 +622,10 @@ export const ReportsPage: React.FC = () => {
             <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center text-slate-400 space-y-3 shadow-sm">
               <Search className="w-8 h-8 text-slate-400 mx-auto" />
               <p className="text-[1.05rem] font-bold text-slate-700">
-                No se encontró ningún historial para la cédula ingresada
+                {searchError || 'No se encontró ningún historial para la cédula ingresada'}
               </p>
               <p className="text-[0.85rem] text-slate-400">
-                Verifica el número de documento o utiliza las etiquetas de prueba rápida en la parte superior.
+                Para auditar un conductor en este módulo, debe registrar al menos un alquiler finalizado con telemetría satelital.
               </p>
             </div>
           )}
