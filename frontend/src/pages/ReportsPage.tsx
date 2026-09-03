@@ -21,6 +21,10 @@ import {
 import { useToast } from '../context/ToastContext';
 import { validateEcuadorianCedula } from '../utils/validators';
 import { fetchClientAuditApi } from '../services/api';
+import {
+  sanitizeNumericInput,
+  containsThreatVector,
+} from '../security/inputSanitizer';
 
 interface DriverHistoryTrip {
   id: string;
@@ -298,7 +302,11 @@ export const ReportsPage: React.FC = () => {
               placeholder="Ingresa los 10 dígitos de la cédula ecuatoriana (ej. 0928374610)..."
               value={searchId}
               onChange={(e) => {
-                const numericOnly = e.target.value.replace(/\D/g, '').slice(0, 10);
+                const threat = containsThreatVector(e.target.value);
+                if (threat.isMalicious) {
+                  showToast('Caracteres no permitidos neutralizados por seguridad.', 'warning', 3000);
+                }
+                const numericOnly = sanitizeNumericInput(e.target.value, 10);
                 setSearchId(numericOnly);
               }}
               className="w-full pl-12 pr-36 py-3.5 text-[0.9rem] bg-slate-50/80 border border-slate-200 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono text-slate-900 placeholder:text-slate-400 transition-all font-medium"

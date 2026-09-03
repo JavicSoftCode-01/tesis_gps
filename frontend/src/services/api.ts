@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getOrFetchCsrfToken } from '../security/payloadCrypto';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
 
@@ -7,6 +8,18 @@ export const apiClient = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
+});
+
+// Automatic Anti-CSRF Token attachment for all mutation requests (POST, PUT, DELETE)
+apiClient.interceptors.request.use(async (config) => {
+  const method = config.method?.toUpperCase();
+  if (method && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
+    const csrfToken = await getOrFetchCsrfToken();
+    if (csrfToken) {
+      config.headers['X-CSRF-Token'] = csrfToken;
+    }
+  }
+  return config;
 });
 
 export interface Client {

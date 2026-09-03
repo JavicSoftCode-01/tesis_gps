@@ -23,6 +23,12 @@ import {
   validateVehicleText,
   validateVehicleYear,
 } from '../utils/validators';
+import {
+  sanitizeLicensePlateInput,
+  sanitizeTextInput,
+  sanitizeNumericInput,
+  containsThreatVector,
+} from '../security/inputSanitizer';
 
 export interface VehicleRecord extends Vehicle {
   is_active?: boolean;
@@ -304,7 +310,13 @@ export const VehiclesPage: React.FC = () => {
               type="text"
               placeholder="Buscar por placa..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value.toUpperCase())}
+              onChange={(e) => {
+                const threat = containsThreatVector(e.target.value);
+                if (threat.isMalicious) {
+                  showToast('Caracteres no permitidos neutralizados por seguridad.', 'warning', 3000);
+                }
+                setSearchTerm(sanitizeLicensePlateInput(e.target.value, 8));
+              }}
               className="w-full pl-11 pr-4 py-2.5 text-[0.9rem] font-mono uppercase bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800 placeholder:text-slate-400 placeholder:normal-case font-medium shadow-2xs"
             />
           </div>
@@ -590,7 +602,10 @@ export const VehiclesPage: React.FC = () => {
                   maxLength={30}
                   value={formData.brand}
                   onBlur={() => setTouched({ ...touched, brand: true })}
-                  onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
+                  onChange={(e) => {
+                    const sanitized = sanitizeTextInput(e.target.value, 30);
+                    setFormData({ ...formData, brand: sanitized });
+                  }}
                   className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${
                     showBrandSuccess
                       ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
@@ -630,7 +645,10 @@ export const VehiclesPage: React.FC = () => {
                   maxLength={30}
                   value={formData.model}
                   onBlur={() => setTouched({ ...touched, model: true })}
-                  onChange={(e) => setFormData({ ...formData, model: e.target.value })}
+                  onChange={(e) => {
+                    const sanitized = sanitizeTextInput(e.target.value, 30);
+                    setFormData({ ...formData, model: sanitized });
+                  }}
                   className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${
                     showModelSuccess
                       ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
@@ -659,7 +677,7 @@ export const VehiclesPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            {/* Manufacturing Year (clean placeholder without prefilled fixed value) */}
+            {/* Manufacturing Year */}
             <div>
               <label className="block text-[0.85rem] font-bold uppercase tracking-wider text-slate-700 mb-1">
                 Año Fabricación
@@ -674,7 +692,7 @@ export const VehiclesPage: React.FC = () => {
                   value={formData.year}
                   onBlur={() => setTouched({ ...touched, year: true })}
                   onChange={(e) => {
-                    const numeric = e.target.value.replace(/\D/g, '').slice(0, 4);
+                    const numeric = sanitizeNumericInput(e.target.value, 4);
                     setFormData({ ...formData, year: numeric });
                   }}
                   className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl font-mono text-slate-800 transition-all focus:outline-none ${

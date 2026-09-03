@@ -7,39 +7,51 @@ import ClientsPage from './pages/ClientsPage';
 import SimulatorPage from './pages/SimulatorPage';
 import ReportsPage from './pages/ReportsPage';
 import { ToastProvider } from './context/ToastContext';
+import { SecurityProvider, useSecurity } from './context/SecurityContext';
 import SecurityRouteGuard from './security/SecurityRouteGuard';
-import { SECURE_ROUTE_TOKENS } from './security/routeSecurity';
+
+const AppRoutes: React.FC = () => {
+  const { tokens } = useSecurity();
+
+  if (!tokens) return null;
+
+  return (
+    <Routes>
+      {/* Global Security & WAF URL Threat Guard */}
+      <Route element={<SecurityRouteGuard />}>
+        <Route path="/" element={<MainLayout />}>
+          {/* Root redirect to dynamic 256-character secured dashboard */}
+          <Route
+            index
+            element={<Navigate to={`/v/${tokens.DASHBOARD}`} replace />}
+          />
+
+          {/* Dynamic Cryptographic Routes (256 characters) */}
+          <Route path={`v/${tokens.DASHBOARD}`} element={<DashboardPage />} />
+          <Route path={`v/${tokens.SIMULATOR}`} element={<SimulatorPage />} />
+          <Route path={`v/${tokens.VEHICLES}`} element={<VehiclesPage />} />
+          <Route path={`v/${tokens.CLIENTS}`} element={<ClientsPage />} />
+          <Route path={`v/${tokens.REPORTS}`} element={<ReportsPage />} />
+
+          {/* Wildcard fallback */}
+          <Route
+            path="*"
+            element={<Navigate to={`/v/${tokens.DASHBOARD}`} replace />}
+          />
+        </Route>
+      </Route>
+    </Routes>
+  );
+};
 
 export const App: React.FC = () => {
   return (
     <ToastProvider>
-      <BrowserRouter>
-        <Routes>
-          {/* Global Security & WAF URL Sanitizer Guard */}
-          <Route element={<SecurityRouteGuard />}>
-            <Route path="/" element={<MainLayout />}>
-              {/* Root redirect to 256-character secured dashboard */}
-              <Route
-                index
-                element={<Navigate to={`/v/${SECURE_ROUTE_TOKENS.DASHBOARD}`} replace />}
-              />
-
-              {/* Cryptographically Hashed Routes (256 characters) */}
-              <Route path={`v/${SECURE_ROUTE_TOKENS.DASHBOARD}`} element={<DashboardPage />} />
-              <Route path={`v/${SECURE_ROUTE_TOKENS.SIMULATOR}`} element={<SimulatorPage />} />
-              <Route path={`v/${SECURE_ROUTE_TOKENS.VEHICLES}`} element={<VehiclesPage />} />
-              <Route path={`v/${SECURE_ROUTE_TOKENS.CLIENTS}`} element={<ClientsPage />} />
-              <Route path={`v/${SECURE_ROUTE_TOKENS.REPORTS}`} element={<ReportsPage />} />
-
-              {/* Legacy fallback / threat interceptor */}
-              <Route
-                path="*"
-                element={<Navigate to={`/v/${SECURE_ROUTE_TOKENS.DASHBOARD}`} replace />}
-              />
-            </Route>
-          </Route>
-        </Routes>
-      </BrowserRouter>
+      <SecurityProvider>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </SecurityProvider>
     </ToastProvider>
   );
 };

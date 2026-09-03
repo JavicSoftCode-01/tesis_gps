@@ -8,6 +8,10 @@ import {
   formatEcuadorianLicensePlate,
   validateVehicleText,
 } from '../../utils/validators';
+import {
+  sanitizeLicensePlateInput,
+  sanitizeTextInput,
+} from '../../security/inputSanitizer';
 
 interface EditVehicleModalProps {
   isOpen: boolean;
@@ -131,29 +135,38 @@ export const EditVehicleModal: React.FC<EditVehicleModalProps> = ({
             <input
               type="text"
               required
+              disabled={isRented}
               maxLength={8}
+              placeholder="Ej. GBA-4821"
               value={licensePlate}
               onBlur={() => setTouched({ ...touched, license_plate: true })}
               onChange={(e) => {
-                const formatted = formatEcuadorianLicensePlate(e.target.value);
+                const cleaned = sanitizeLicensePlateInput(e.target.value, 8);
+                const formatted = formatEcuadorianLicensePlate(cleaned);
                 setLicensePlate(formatted);
               }}
               className={`w-full pl-3.5 pr-10 py-2.5 text-[0.9rem] rounded-xl font-mono uppercase text-slate-800 transition-all focus:outline-none ${
-                showPlateSuccess
+                isRented
+                  ? 'border border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed'
+                  : showPlateSuccess
                   ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
                   : showPlateError
                   ? 'border border-red-400 bg-red-50/30 focus:ring-2 focus:ring-red-500/20 focus:border-red-500'
                   : 'border border-slate-200 bg-slate-50 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500'
               }`}
             />
-            {showPlateSuccess && (
+            {showPlateSuccess && !isRented && (
               <CheckCircle2 className="w-4.5 h-4.5 text-emerald-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             )}
-            {showPlateError && (
+            {showPlateError && !isRented && (
               <AlertCircle className="w-4.5 h-4.5 text-red-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             )}
           </div>
-          {showPlateError ? (
+          {isRented ? (
+            <span className="block text-[0.75rem] text-blue-600 mt-1 font-semibold">
+              Placa bloqueada temporalmente: El vehículo se encuentra en contrato activo de alquiler.
+            </span>
+          ) : showPlateError ? (
             <span className="flex items-center gap-1 text-[0.75rem] text-red-600 font-semibold mt-1 animate-in fade-in duration-100">
               <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
               {plateValidation.error || 'Formato de placa inválido (3 letras y 4 dígitos).'}
@@ -178,7 +191,7 @@ export const EditVehicleModal: React.FC<EditVehicleModalProps> = ({
                 maxLength={30}
                 value={brand}
                 onBlur={() => setTouched({ ...touched, brand: true })}
-                onChange={(e) => setBrand(e.target.value)}
+                onChange={(e) => setBrand(sanitizeTextInput(e.target.value, 30))}
                 className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${
                   showBrandSuccess
                     ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
@@ -217,7 +230,7 @@ export const EditVehicleModal: React.FC<EditVehicleModalProps> = ({
                 maxLength={30}
                 value={model}
                 onBlur={() => setTouched({ ...touched, model: true })}
-                onChange={(e) => setModel(e.target.value)}
+                onChange={(e) => setModel(sanitizeTextInput(e.target.value, 30))}
                 className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${
                   showModelSuccess
                     ? 'border border-emerald-300 bg-emerald-50/20 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'

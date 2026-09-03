@@ -25,6 +25,11 @@ import {
   validatePhoneNumber,
   formatEcuadorianPhone,
 } from '../utils/validators';
+import {
+  sanitizeNumericInput,
+  sanitizeTextInput,
+  containsThreatVector,
+} from '../security/inputSanitizer';
 
 export interface ExtendedClientRecord extends ExtendedClient {
   high_risk_count?: number;
@@ -381,7 +386,11 @@ export const ClientsPage: React.FC = () => {
               placeholder="Buscar por cédula..."
               value={searchTerm}
               onChange={(e) => {
-                const numeric = e.target.value.replace(/\D/g, '').slice(0, 10);
+                const threat = containsThreatVector(e.target.value);
+                if (threat.isMalicious) {
+                  showToast('Caracteres no permitidos neutralizados por seguridad.', 'warning', 3000);
+                }
+                const numeric = sanitizeNumericInput(e.target.value, 10);
                 setSearchTerm(numeric);
               }}
               className="w-full pl-11 pr-4 py-2.5 text-[0.9rem] font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800 placeholder:text-slate-400 font-medium shadow-2xs"
@@ -617,7 +626,7 @@ export const ClientsPage: React.FC = () => {
                 value={formData.national_id}
                 onBlur={() => setTouched({ ...touched, national_id: true })}
                 onChange={(e) => {
-                  const numeric = e.target.value.replace(/\D/g, '').slice(0, 10);
+                  const numeric = sanitizeNumericInput(e.target.value, 10);
                   setFormData({ ...formData, national_id: numeric });
                 }}
                 className={`w-full pl-3.5 pr-10 py-2.5 text-[0.9rem] rounded-xl font-mono text-slate-800 transition-all focus:outline-none ${
@@ -663,7 +672,8 @@ export const ClientsPage: React.FC = () => {
                   value={formData.first_name}
                   onBlur={() => setTouched({ ...touched, first_name: true })}
                   onChange={(e) => {
-                    const letters = e.target.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '').slice(0, 40);
+                    const sanitized = sanitizeTextInput(e.target.value, 40);
+                    const letters = sanitized.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '');
                     setFormData({ ...formData, first_name: letters });
                   }}
                   className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${
@@ -706,7 +716,8 @@ export const ClientsPage: React.FC = () => {
                   value={formData.last_name}
                   onBlur={() => setTouched({ ...touched, last_name: true })}
                   onChange={(e) => {
-                    const letters = e.target.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '').slice(0, 40);
+                    const sanitized = sanitizeTextInput(e.target.value, 40);
+                    const letters = sanitized.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '');
                     setFormData({ ...formData, last_name: letters });
                   }}
                   className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${

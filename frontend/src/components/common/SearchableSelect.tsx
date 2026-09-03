@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Search, ChevronDown, Check, X } from 'lucide-react';
 
+import { sanitizeSearchQuery } from '../../security/inputSanitizer';
+
 export interface SearchableSelectOption {
   value: string;
   label: string;
@@ -150,7 +152,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                 type="text"
                 placeholder={searchPlaceholder}
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => setSearchQuery(sanitizeSearchQuery(e.target.value, 60))}
                 className="w-full pl-9 pr-8 py-2 text-[0.85rem] bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 placeholder:text-slate-400 font-medium shadow-2xs"
               />
               {searchQuery && (

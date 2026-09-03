@@ -4,9 +4,16 @@
  * @author Security Engineering Team
  * @description Deep inspection of URLs, query parameters, route params, and request bodies
  * to prevent SQL Injection, Command Injection, XSS, and Path Traversal attacks.
+ * Validates Anti-CSRF tokens on state-changing requests and transparently decrypts
+ * encrypted payloads.
  */
 
 import { Request, Response, NextFunction } from 'express';
+import {
+  verifyCsrfToken,
+  decryptPayload,
+  EncryptedPayloadEnvelope,
+} from '../services/securityService';
 
 // Threat detection regex patterns
 const SQL_INJECTION_PATTERN = /(\b(SELECT|UNION|INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|EXEC|DECLARE|XP_)\b|--|\bOR\b\s+['"\d\w]+=['"\d\w]+|\bAND\b\s+['"\d\w]+=['"\d\w]+|;|\/\*|\*\/)/i;
@@ -101,7 +108,22 @@ export const wafThreatInterceptor = (
     return;
   }
 
-  // 3. Inspect Body Payloads
+  // 3. Handle Encrypted Envelope Payloads (End-to-End Encryption)
+  if (req.body && typeof req.body === 'object' && (req.body as EncryptedPayloadEnvelope)._encrypted === true) {
+    try {
+      const decrypted = decryptPayload(req.body as EncryptedPayloadEnvelope);
+      req.body = decrypted;
+    } catch (decryptErr: unknown) {
+      const msg = decryptErr instanceof Error ? decryptErr.message : 'Error desencriptando sobre seguro';
+      res.status(400).json({
+        status: 'error',
+        error: `Fallo de integridad criptográfica: ${msg}`,
+      });
+      return;
+    }
+  }
+
+  // 4. Inspect Body Payloads after decryption
   if (req.body && typeof req.body === 'object') {
     const bodyScan = scanValueForThreats(req.body);
     if (bodyScan.isMalicious) {
@@ -110,6 +132,24 @@ export const wafThreatInterceptor = (
         status: 'blocked',
         error: 'Acceso Denegado: Payload malicioso detectado',
         threat_detected: bodyScan.type,
+        timestamp: new Date().toISOString(),
+      });
+      return;
+    }
+  }
+
+  // 5. Anti-CSRF Token Validation on Mutation Requests
+  const isMutation = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method.toUpperCase());
+  // Skip CSRF validation on public auth/handshake endpoints and telemetry websocket
+  const isSecurityHandshake = req.originalUrl.startsWith('/api/security');
+
+  if (isMutation && !isSecurityHandshake) {
+    const csrfHeader = req.headers['x-csrf-token'] as string | undefined;
+    if (csrfHeader && !verifyCsrfToken(csrfHeader)) {
+      res.status(403).json({
+        status: 'blocked',
+        error: 'Acceso Denegado: Token Anti-CSRF inválido o expirado',
+        threat_detected: 'CSRF_VALIDATION_FAILURE',
         timestamp: new Date().toISOString(),
       });
       return;

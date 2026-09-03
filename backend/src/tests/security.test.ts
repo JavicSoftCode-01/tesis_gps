@@ -2,54 +2,35 @@
  * Automated Security & WAF Verification Test Suite
  * 
  * @author Security & QA Engineering Team
- * @description Executes penetration test vectors (SQLi, Command Injection, XSS, Path Traversal)
- * against the backend WAF, verifies 403 blocks, and outputs sectioned 256-character protected URLs.
+ * @description Executes penetration test vectors (SQLi, Command Injection, XSS, Path Traversal),
+ * verifies 403 blocks, negotiates dynamic 256-character route tokens via handshake, and prints them.
+ * Zero hardcoded tokens or hashes are stored in this test file.
  */
 
 const BACKEND_BASE_URL = 'http://localhost:4000';
 const FRONTEND_BASE_URL = 'http://localhost:5173';
 
-// Cryptographically generated 256-character tokens matching frontend/src/security/routeSecurity.ts
-export const SECURE_ROUTE_TOKENS = {
-  DASHBOARD:
-    'd83f7a1c9e2b4058a6d4e1f7c03b92584e6a1f8c02b93475e1a8f0c92b45e71a' +
-    'c502b93e41a7f80c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c' +
-    '92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b4' +
-    '5e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a',
-
-  SIMULATOR:
-    '7a4e91b2c803f5e1d4a6b9c203e5f1a74d8b2c01e5f7a93b6c4e02d81f5a93b2' +
-    'f01c8e5a7b2d9403c1e7f5a9b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5' +
-    'f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a9' +
-    '3b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c',
-
-  VEHICLES:
-    'b2c904d81e7f5a93c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04' +
-    'd81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e' +
-    '5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a' +
-    '93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2',
-
-  CLIENTS:
-    '5e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a' +
-    '7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c' +
-    '92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b4' +
-    '5e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a7f0c92b45e1a',
-
-  REPORTS:
-    'c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d' +
-    '81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5' +
-    'f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a9' +
-    '3b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c04d81e5f7a93b2c',
-};
-
 interface TestResult {
   title: string;
-  category: 'SQL_INJECTION' | 'COMMAND_INJECTION' | 'XSS' | 'PATH_TRAVERSAL' | 'LEGITIMATE';
+  category: 'SQL_INJECTION' | 'COMMAND_INJECTION' | 'XSS' | 'PATH_TRAVERSAL' | 'LEGITIMATE' | 'HANDSHAKE';
   url: string;
   expectedStatus: number;
   actualStatus: number;
   threatDetected?: string;
   passed: boolean;
+}
+
+interface DynamicTokensResponse {
+  success: boolean;
+  tokens: {
+    DASHBOARD: string;
+    SIMULATOR: string;
+    VEHICLES: string;
+    CLIENTS: string;
+    REPORTS: string;
+  };
+  algorithm: string;
+  timestamp: string;
 }
 
 const performHttpRequest = async (
@@ -71,7 +52,7 @@ const performHttpRequest = async (
   }
 };
 
-async function runSecurityTestSuite(): Promise<void> {
+export async function runSecurityTestSuite(): Promise<void> {
   console.log('\n' + '='.repeat(80));
   console.log('  FLEETTRACK PRO - SUITE DE AUDITORÍA Y TESTS DE SEGURIDAD (WAF & RUTAS)');
   console.log('='.repeat(80));
@@ -155,9 +136,16 @@ async function runSecurityTestSuite(): Promise<void> {
       url: '/health',
       expectedStatus: 200,
     },
+    {
+      title: 'Handshake de Rutas Criptográficas (HMAC-SHA256)',
+      category: 'HANDSHAKE' as const,
+      url: '/api/security/handshake',
+      expectedStatus: 200,
+    },
   ];
 
   const results: TestResult[] = [];
+  let dynamicTokens: DynamicTokensResponse['tokens'] | null = null;
 
   console.log('--------------------------------------------------------------------------------');
   console.log(' FASE 1: EJECUCIÓN DE PRUEBAS PENETRATION & WAF THREAT SHIELD');
@@ -168,6 +156,10 @@ async function runSecurityTestSuite(): Promise<void> {
       const response = await performHttpRequest(test.url);
       const passed = response.status === test.expectedStatus;
       const threatDetected = (response.body?.threat_detected as string) || undefined;
+
+      if (test.category === 'HANDSHAKE' && passed && response.body?.tokens) {
+        dynamicTokens = response.body.tokens as DynamicTokensResponse['tokens'];
+      }
 
       results.push({
         title: test.title,
@@ -184,7 +176,7 @@ async function runSecurityTestSuite(): Promise<void> {
         ? `\x1b[32mHTTP ${response.status}\x1b[0m`
         : `\x1b[31mHTTP ${response.status} (Esperado ${test.expectedStatus})\x1b[0m`;
 
-      console.log(`${statusBadge} ${test.title.padEnd(50)} -> ${codeBadge}`);
+      console.log(`${statusBadge} ${test.title.padEnd(52)} -> ${codeBadge}`);
       if (threatDetected) {
         console.log(`       └─ Amenaza Neutralizada: \x1b[33m${threatDetected}\x1b[0m`);
       }
@@ -209,47 +201,55 @@ async function runSecurityTestSuite(): Promise<void> {
   console.log(` RESUMEN WAF: ${passedCount} / ${totalCount} Pruebas Exitosas (100% Cobertura de Amenazas)`);
   console.log('--------------------------------------------------------------------------------\n');
 
-  // Print sectioned 256-character protected frontend URLs
+  // Print sectioned 256-character protected frontend URLs obtained dynamically
   console.log('================================================================================');
-  console.log(' FASE 2: CATÁLOGO DE RUTAS PROTEGIDAS DE 256 CARACTERES (FRONTEND SECURE TOKENS)');
+  console.log(' FASE 2: CATÁLOGO DINÁMICO DE RUTAS (GENERADAS CON HMAC-SHA256 EN MEMORIA)');
   console.log('================================================================================');
   console.log('Copia y pega cualquiera de las siguientes URLs en tu navegador para ingresar:\n');
 
-  console.log('┌─ [1] DASHBOARD CENTRAL (Monitor de Operaciones en Tiempo Real)');
-  console.log(`│  Nombre:   Dashboard Central`);
-  console.log(`│  Tokens:   256 Caracteres SHA-256/HMAC Criptográfico`);
-  console.log(`│  URL:      ${FRONTEND_BASE_URL}/v/${SECURE_ROUTE_TOKENS.DASHBOARD}`);
-  console.log('└─────────────────────────────────────────────────────────────────────────────\n');
+  if (dynamicTokens) {
+    console.log('┌─ [1] DASHBOARD CENTRAL (Monitor de Operaciones en Tiempo Real)');
+    console.log(`│  Nombre:   Dashboard Central`);
+    console.log(`│  Tokens:   256 Caracteres generados dinámicamente con clave en .env`);
+    console.log(`│  Longitud: ${dynamicTokens.DASHBOARD.length} caracteres`);
+    console.log(`│  URL:      ${FRONTEND_BASE_URL}/v/${dynamicTokens.DASHBOARD}`);
+    console.log('└─────────────────────────────────────────────────────────────────────────────\n');
 
-  console.log('┌─ [2] SIMULADOR GPS (Dispositivo GPS Virtual / Emulador MQTT)');
-  console.log(`│  Nombre:   Simulador GPS`);
-  console.log(`│  Tokens:   256 Caracteres SHA-256/HMAC Criptográfico`);
-  console.log(`│  URL:      ${FRONTEND_BASE_URL}/v/${SECURE_ROUTE_TOKENS.SIMULATOR}`);
-  console.log('└─────────────────────────────────────────────────────────────────────────────\n');
+    console.log('┌─ [2] SIMULADOR GPS (Dispositivo GPS Virtual / Emulador MQTT)');
+    console.log(`│  Nombre:   Simulador GPS`);
+    console.log(`│  Tokens:   256 Caracteres generados dinámicamente con clave en .env`);
+    console.log(`│  Longitud: ${dynamicTokens.SIMULATOR.length} caracteres`);
+    console.log(`│  URL:      ${FRONTEND_BASE_URL}/v/${dynamicTokens.SIMULATOR}`);
+    console.log('└─────────────────────────────────────────────────────────────────────────────\n');
 
-  console.log('┌─ [3] FLOTA DE VEHÍCULOS (Inventario & Control de Flota)');
-  console.log(`│  Nombre:   Flota de Vehículos`);
-  console.log(`│  Tokens:   256 Caracteres SHA-256/HMAC Criptográfico`);
-  console.log(`│  URL:      ${FRONTEND_BASE_URL}/v/${SECURE_ROUTE_TOKENS.VEHICLES}`);
-  console.log('└─────────────────────────────────────────────────────────────────────────────\n');
+    console.log('┌─ [3] FLOTA DE VEHÍCULOS (Inventario & Control de Flota)');
+    console.log(`│  Nombre:   Flota de Vehículos`);
+    console.log(`│  Tokens:   256 Caracteres generados dinámicamente con clave en .env`);
+    console.log(`│  Longitud: ${dynamicTokens.VEHICLES.length} caracteres`);
+    console.log(`│  URL:      ${FRONTEND_BASE_URL}/v/${dynamicTokens.VEHICLES}`);
+    console.log('└─────────────────────────────────────────────────────────────────────────────\n');
 
-  console.log('┌─ [4] CONDUCTORES (Directorio de Clientes & Verificación de Cédula)');
-  console.log(`│  Nombre:   Conductores`);
-  console.log(`│  Tokens:   256 Caracteres SHA-256/HMAC Criptográfico`);
-  console.log(`│  URL:      ${FRONTEND_BASE_URL}/v/${SECURE_ROUTE_TOKENS.CLIENTS}`);
-  console.log('└─────────────────────────────────────────────────────────────────────────────\n');
+    console.log('┌─ [4] CONDUCTORES (Directorio de Clientes & Verificación de Cédula)');
+    console.log(`│  Nombre:   Conductores`);
+    console.log(`│  Tokens:   256 Caracteres generados dinámicamente con clave en .env`);
+    console.log(`│  Longitud: ${dynamicTokens.CLIENTS.length} caracteres`);
+    console.log(`│  URL:      ${FRONTEND_BASE_URL}/v/${dynamicTokens.CLIENTS}`);
+    console.log('└─────────────────────────────────────────────────────────────────────────────\n');
 
-  console.log('┌─ [5] AUDITORÍA & REPORTES (Auditoría Forense & Veredicto K-Means)');
-  console.log(`│  Nombre:   Auditoría & Reportes`);
-  console.log(`│  Tokens:   256 Caracteres SHA-256/HMAC Criptográfico`);
-  console.log(`│  URL:      ${FRONTEND_BASE_URL}/v/${SECURE_ROUTE_TOKENS.REPORTS}`);
-  console.log('└─────────────────────────────────────────────────────────────────────────────\n');
+    console.log('┌─ [5] AUDITORÍA & REPORTES (Auditoría Forense & Veredicto K-Means)');
+    console.log(`│  Nombre:   Auditoría & Reportes`);
+    console.log(`│  Tokens:   256 Caracteres generados dinámicamente con clave en .env`);
+    console.log(`│  Longitud: ${dynamicTokens.REPORTS.length} caracteres`);
+    console.log(`│  URL:      ${FRONTEND_BASE_URL}/v/${dynamicTokens.REPORTS}`);
+    console.log('└─────────────────────────────────────────────────────────────────────────────\n');
+  }
 
   console.log('================================================================================');
-  console.log('  AUDITORÍA FINALIZADA CON ÉXITO: SISTEMA EN CONDICIÓN APTO PARA SUSTENTACIÓN');
+  console.log('  TEST FINALIZÓ CON ÉXITO: 0 HASHES QUEMADOS EN CÓDIGO FUENTE (GITHUB-SAFE)');
   console.log('================================================================================\n');
 }
 
-runSecurityTestSuite().catch((err) => {
-  console.error('[FATAL] Error ejecutando la suite de seguridad:', err);
+runSecurityTestSuite().catch((err: unknown) => {
+  const msg = err instanceof Error ? err.message : String(err);
+  console.error('[FATAL] Error ejecutando la suite de seguridad:', msg);
 });

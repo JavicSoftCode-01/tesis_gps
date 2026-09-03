@@ -8,6 +8,9 @@ import {
   validatePhoneNumber,
   formatEcuadorianPhone,
 } from '../../utils/validators';
+import {
+  sanitizeTextInput,
+} from '../../security/inputSanitizer';
 
 export interface ExtendedClient extends Client {
   is_active?: boolean;
@@ -180,7 +183,8 @@ export const EditClientModal: React.FC<EditClientModalProps> = ({
                 value={firstName}
                 onBlur={() => setTouched({ ...touched, first_name: true })}
                 onChange={(e) => {
-                  const letters = e.target.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '').slice(0, 40);
+                  const sanitized = sanitizeTextInput(e.target.value, 40);
+                  const letters = sanitized.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '');
                   setFirstName(letters);
                 }}
                 className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${
@@ -222,7 +226,8 @@ export const EditClientModal: React.FC<EditClientModalProps> = ({
                 value={lastName}
                 onBlur={() => setTouched({ ...touched, last_name: true })}
                 onChange={(e) => {
-                  const letters = e.target.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '').slice(0, 40);
+                  const sanitized = sanitizeTextInput(e.target.value, 40);
+                  const letters = sanitized.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '');
                   setLastName(letters);
                 }}
                 className={`w-full pl-3.5 pr-9 py-2.5 text-[0.9rem] rounded-xl text-slate-800 transition-all focus:outline-none ${

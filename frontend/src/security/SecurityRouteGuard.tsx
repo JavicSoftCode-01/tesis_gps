@@ -1,18 +1,21 @@
 import React, { useEffect } from 'react';
 import { useLocation, useNavigate, Outlet } from 'react-router-dom';
 import {
-  SECURE_ROUTE_TOKENS,
   inspectUrlForThreats,
   resolveTokenToRouteKey,
 } from './routeSecurity';
+import { useSecurity } from '../context/SecurityContext';
 import { useToast } from '../context/ToastContext';
 
 export const SecurityRouteGuard: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
+  const { tokens } = useSecurity();
   const { showToast } = useToast();
 
   useEffect(() => {
+    if (!tokens) return;
+
     const fullUrlTarget = `${location.pathname}${location.search}`;
 
     // 1. Inspect for SQL Injection, Command Injection, XSS, and Path Traversal
@@ -24,30 +27,30 @@ export const SecurityRouteGuard: React.FC = () => {
         'error',
         5000
       );
-      navigate(`/v/${SECURE_ROUTE_TOKENS.DASHBOARD}`, { replace: true });
+      navigate(`/v/${tokens.DASHBOARD}`, { replace: true });
       return;
     }
 
     // 2. Legacy Plain-Text Route Interceptor & Forwarder
     const normalizedPath = location.pathname.replace(/\/+$/, '');
     if (normalizedPath === '/simulator') {
-      navigate(`/v/${SECURE_ROUTE_TOKENS.SIMULATOR}`, { replace: true });
+      navigate(`/v/${tokens.SIMULATOR}`, { replace: true });
       return;
     }
     if (normalizedPath === '/vehicles') {
-      navigate(`/v/${SECURE_ROUTE_TOKENS.VEHICLES}`, { replace: true });
+      navigate(`/v/${tokens.VEHICLES}`, { replace: true });
       return;
     }
     if (normalizedPath === '/clients') {
-      navigate(`/v/${SECURE_ROUTE_TOKENS.CLIENTS}`, { replace: true });
+      navigate(`/v/${tokens.CLIENTS}`, { replace: true });
       return;
     }
     if (normalizedPath === '/reports') {
-      navigate(`/v/${SECURE_ROUTE_TOKENS.REPORTS}`, { replace: true });
+      navigate(`/v/${tokens.REPORTS}`, { replace: true });
       return;
     }
     if (normalizedPath === '' || normalizedPath === '/') {
-      navigate(`/v/${SECURE_ROUTE_TOKENS.DASHBOARD}`, { replace: true });
+      navigate(`/v/${tokens.DASHBOARD}`, { replace: true });
       return;
     }
 
@@ -57,10 +60,10 @@ export const SecurityRouteGuard: React.FC = () => {
       const matchedKey = resolveTokenToRouteKey(token);
       if (!matchedKey) {
         showToast('Ruta criptográfica inválida o alterada. Redirigiendo...', 'warning', 3500);
-        navigate(`/v/${SECURE_ROUTE_TOKENS.DASHBOARD}`, { replace: true });
+        navigate(`/v/${tokens.DASHBOARD}`, { replace: true });
       }
     }
-  }, [location.pathname, location.search, navigate, showToast]);
+  }, [location.pathname, location.search, navigate, showToast, tokens]);
 
   return <Outlet />;
 };

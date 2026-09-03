@@ -13,10 +13,10 @@ import {
 } from 'lucide-react';
 
 import {
-  SECURE_ROUTE_TOKENS,
   resolveTokenToRouteKey,
   ROUTE_KEY_LABELS,
 } from '../../security/routeSecurity';
+import { useSecurity } from '../../context/SecurityContext';
 
 interface NavGroup {
   groupName: string;
@@ -28,52 +28,53 @@ interface NavGroup {
   }[];
 }
 
-const NAV_GROUPS: NavGroup[] = [
-  {
-    groupName: 'OPERACIONES',
-    items: [
-      {
-        name: 'Dashboard Central',
-        to: `/v/${SECURE_ROUTE_TOKENS.DASHBOARD}`,
-        icon: LayoutDashboard,
-      },
-      {
-        name: 'Simulador GPS',
-        to: `/v/${SECURE_ROUTE_TOKENS.SIMULATOR}`,
-        icon: Radio,
-        badge: 'Demo',
-      },
-    ],
-  },
-  {
-    groupName: 'GESTIÓN DE FLOTA',
-    items: [
-      {
-        name: 'Flota de Vehículos',
-        to: `/v/${SECURE_ROUTE_TOKENS.VEHICLES}`,
-        icon: Car,
-      },
-      {
-        name: 'Conductores',
-        to: `/v/${SECURE_ROUTE_TOKENS.CLIENTS}`,
-        icon: Users,
-      },
-    ],
-  },
-  {
-    groupName: 'INTELIGENCIA & AUDITORÍA',
-    items: [
-      {
-        name: 'Auditoría & Reportes',
-        to: `/v/${SECURE_ROUTE_TOKENS.REPORTS}`,
-        icon: BarChart3,
-      },
-    ],
-  },
-];
-
 export const MainLayout: React.FC = () => {
   const location = useLocation();
+  const { tokens } = useSecurity();
+
+  const navGroups: NavGroup[] = [
+    {
+      groupName: 'OPERACIONES',
+      items: [
+        {
+          name: 'Dashboard Central',
+          to: `/v/${tokens?.DASHBOARD || ''}`,
+          icon: LayoutDashboard,
+        },
+        {
+          name: 'Simulador GPS',
+          to: `/v/${tokens?.SIMULATOR || ''}`,
+          icon: Radio,
+          badge: 'Demo',
+        },
+      ],
+    },
+    {
+      groupName: 'GESTIÓN DE FLOTA',
+      items: [
+        {
+          name: 'Flota de Vehículos',
+          to: `/v/${tokens?.VEHICLES || ''}`,
+          icon: Car,
+        },
+        {
+          name: 'Conductores',
+          to: `/v/${tokens?.CLIENTS || ''}`,
+          icon: Users,
+        },
+      ],
+    },
+    {
+      groupName: 'INTELIGENCIA & AUDITORÍA',
+      items: [
+        {
+          name: 'Auditoría & Reportes',
+          to: `/v/${tokens?.REPORTS || ''}`,
+          icon: BarChart3,
+        },
+      ],
+    },
+  ];
 
   const getBreadcrumbPageName = () => {
     // Extract token from /v/:token
@@ -110,7 +111,7 @@ export const MainLayout: React.FC = () => {
 
           {/* Grouped Navigation */}
           <nav className="flex-1 overflow-y-auto p-4 space-y-6 custom-thin-scrollbar">
-            {NAV_GROUPS.map((group) => (
+            {navGroups.map((group) => (
               <div key={group.groupName} className="space-y-1">
                 <span className="text-[0.725rem] font-bold tracking-wider text-slate-400 px-3.5 uppercase block">
                   {group.groupName}
