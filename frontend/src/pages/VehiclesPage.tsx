@@ -408,53 +408,88 @@ export const VehiclesPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                paginatedVehicles.map((vehicle) => (
-                  <tr key={vehicle.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="px-6 py-4">
-                      <span className="font-mono font-bold text-slate-900 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200/80 text-[0.85rem] shadow-2xs">
-                        {vehicle.license_plate}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                          <Car className="w-5 h-5 stroke-[2]" />
+                paginatedVehicles.map((vehicle) => {
+                  const avatarStyles =
+                    vehicle.status === 'AVAILABLE'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200/80'
+                      : vehicle.status === 'RENTED'
+                      ? 'bg-blue-50 text-blue-800 border-blue-200/80'
+                      : 'bg-amber-50 text-amber-800 border-amber-200/80';
+
+                  const subtitleText =
+                    vehicle.status === 'AVAILABLE'
+                      ? 'Flota Operativa • Lista para Alquilar'
+                      : vehicle.status === 'RENTED'
+                      ? 'En Servicio Activo • Monitoreo GPS'
+                      : 'Mantenimiento Preventivo / Taller';
+
+                  return (
+                    <tr key={vehicle.id} className="hover:bg-slate-50/70 transition-colors">
+                      {/* Monospace License Plate Chip */}
+                      <td className="px-6 py-4">
+                        <span className="font-mono font-bold text-slate-900 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200/80 text-[0.85rem] shadow-2xs">
+                          {vehicle.license_plate}
+                        </span>
+                      </td>
+
+                      {/* Vehicle Brand/Model & Semantic Avatar */}
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3.5">
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold border shadow-2xs transition-transform ${avatarStyles}`}
+                          >
+                            <Car className="w-5 h-5 stroke-[2.2]" />
+                          </div>
+                          <div>
+                            <div className="font-bold text-slate-900 text-[0.955rem]">
+                              {vehicle.brand} {vehicle.model}
+                            </div>
+                            <div className="text-[0.8rem] text-slate-400 font-medium mt-0.5">
+                              {subtitleText}
+                            </div>
+                          </div>
                         </div>
-                        <div>
-                          <div className="font-bold text-slate-900 text-[0.955rem]">{vehicle.brand} {vehicle.model}</div>
-                          <div className="text-[0.85rem] text-slate-400 font-medium">Flota Comercial</div>
+                      </td>
+
+                      {/* Specifications */}
+                      <td className="px-6 py-4">
+                        <div className="text-[0.85rem] font-medium text-slate-800">
+                          Año {vehicle.year || 2024}
                         </div>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="text-[0.85rem] font-medium text-slate-700">Año: {vehicle.year || 2024}</div>
-                      <div className="text-[0.75rem] text-slate-400 font-semibold">{vehicle.fuel_type || 'Gasolina'}</div>
-                    </td>
-                    <td className="px-6 py-4">
-                      {statusBadge(vehicle.status)}
-                    </td>
-                    <td className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setEditingVehicle(vehicle)}
-                          title="Editar Vehículo"
-                          className="p-2.5 rounded-xl text-blue-600 bg-blue-50 hover:bg-blue-100 transition-colors cursor-pointer"
-                        >
-                          <Pencil className="w-4.5 h-4.5 stroke-[2.2]" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeletingVehicle(vehicle)}
-                          title="Eliminar Vehículo"
-                          className="p-2.5 rounded-xl text-red-600 bg-red-50 hover:bg-red-100 transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-4.5 h-4.5 stroke-[2.2]" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                        <span className="inline-block mt-0.5 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-semibold text-[0.75rem] border border-slate-200/70">
+                          {vehicle.fuel_type || 'Gasolina'}
+                        </span>
+                      </td>
+
+                      {/* Status Badge */}
+                      <td className="px-6 py-4">
+                        {statusBadge(vehicle.status)}
+                      </td>
+
+                      {/* Actions */}
+                      <td className="px-6 py-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingVehicle(vehicle)}
+                            title="Editar Vehículo"
+                            className="p-2.5 rounded-xl text-blue-600 bg-blue-50 hover:bg-blue-100 active:scale-95 transition-all cursor-pointer shadow-2xs"
+                          >
+                            <Pencil className="w-4.5 h-4.5 stroke-[2.2]" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingVehicle(vehicle)}
+                            title="Eliminar Vehículo"
+                            className="p-2.5 rounded-xl text-red-600 bg-red-50 hover:bg-red-100 active:scale-95 transition-all cursor-pointer shadow-2xs"
+                          >
+                            <Trash2 className="w-4.5 h-4.5 stroke-[2.2]" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

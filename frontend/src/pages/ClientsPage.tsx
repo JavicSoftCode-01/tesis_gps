@@ -487,58 +487,79 @@ export const ClientsPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                paginatedClients.map((client) => (
-                  <tr key={client.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-3.5">
-                        <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-600 to-cyan-500 text-white font-extrabold text-[0.955rem] flex items-center justify-center shadow-xs">
-                          {client.first_name[0]}{client.last_name[0]}
-                        </div>
-                        <div>
-                          <div className="font-bold text-slate-900 text-[0.955rem]">
-                            {client.first_name} {client.last_name}
+                paginatedClients.map((client) => {
+                  const category = getClientCategory(client);
+                  const avatarStyles =
+                    category === 'RELIABLE'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200/80'
+                      : category === 'MEDIUM'
+                      ? 'bg-amber-50 text-amber-800 border-amber-200/80'
+                      : 'bg-red-50 text-red-800 border-red-200/80';
+
+                  return (
+                    <tr key={client.id} className="hover:bg-slate-50/70 transition-colors">
+                      {/* Driver Name & Semantic Avatar */}
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3.5">
+                          <div
+                            className={`w-10 h-10 rounded-xl font-extrabold text-[0.925rem] flex items-center justify-center border shadow-2xs transition-transform ${avatarStyles}`}
+                          >
+                            {client.first_name[0]}{client.last_name[0]}
                           </div>
-                          <div className="text-[0.85rem] text-slate-400 font-medium">Cliente Registrado</div>
+                          <div>
+                            <div className="font-bold text-slate-900 text-[0.955rem]">
+                              {client.first_name} {client.last_name}
+                            </div>
+                            <div className="text-[0.8rem] text-slate-400 font-medium mt-0.5">
+                              Conductor Evaluado por IA
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2 font-mono font-bold text-slate-800 text-[0.85rem]">
-                        <CreditCard className="w-4.5 h-4.5 text-slate-400" />
-                        {client.national_id}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2 text-slate-700 text-[0.85rem] font-medium">
-                        <Phone className="w-4.5 h-4.5 text-slate-400" />
-                        {client.phone}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">{renderRiskBadge(client)}</td>
-                    <td className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {/* Pencil Icon for Edit */}
-                        <button
-                          type="button"
-                          onClick={() => setEditingClient(client)}
-                          title="Editar Conductor"
-                          className="p-2.5 rounded-xl text-blue-600 bg-blue-50 hover:bg-blue-100 transition-colors cursor-pointer"
-                        >
-                          <Pencil className="w-4.5 h-4.5 stroke-[2.2]" />
-                        </button>
-                        {/* Trash Icon for Delete */}
-                        <button
-                          type="button"
-                          onClick={() => setDeletingClient(client)}
-                          title="Eliminar Conductor"
-                          className="p-2.5 rounded-xl text-red-600 bg-red-50 hover:bg-red-100 transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-4.5 h-4.5 stroke-[2.2]" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+
+                      {/* Monospace Cédula Chip (Matches Vehicles plate styling) */}
+                      <td className="px-6 py-4">
+                        <span className="inline-flex items-center gap-2 font-mono font-bold text-slate-900 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200/80 text-[0.85rem] shadow-2xs">
+                          <CreditCard className="w-4 h-4 text-slate-400" />
+                          {client.national_id}
+                        </span>
+                      </td>
+
+                      {/* Formatted Phone */}
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-2 text-slate-700 font-mono text-[0.85rem] font-semibold">
+                          <Phone className="w-4 h-4 text-slate-400 stroke-[2]" />
+                          <span>{client.phone}</span>
+                        </div>
+                      </td>
+
+                      {/* Risk Badge */}
+                      <td className="px-6 py-4">{renderRiskBadge(client)}</td>
+
+                      {/* Actions */}
+                      <td className="px-6 py-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingClient(client)}
+                            title="Editar Conductor"
+                            className="p-2.5 rounded-xl text-blue-600 bg-blue-50 hover:bg-blue-100 active:scale-95 transition-all cursor-pointer shadow-2xs"
+                          >
+                            <Pencil className="w-4.5 h-4.5 stroke-[2.2]" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingClient(client)}
+                            title="Eliminar Conductor"
+                            className="p-2.5 rounded-xl text-red-600 bg-red-50 hover:bg-red-100 active:scale-95 transition-all cursor-pointer shadow-2xs"
+                          >
+                            <Trash2 className="w-4.5 h-4.5 stroke-[2.2]" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
