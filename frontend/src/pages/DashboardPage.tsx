@@ -499,7 +499,7 @@ export const DashboardPage: React.FC = () => {
                       {/* Timer */}
                       <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/70 flex flex-col justify-between">
                         <span className="text-[0.75rem] uppercase font-bold text-slate-400 flex items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5 text-blue-600" /> Tiempo en Ruta
+                          <Clock className="w-3.5 h-3.5 text-blue-600" /> Tiempo de Alquiler
                         </span>
                         <div className="mt-1 font-mono text-[1.05rem] font-extrabold text-slate-800">
                           {formatDuration(rental.start_time)}

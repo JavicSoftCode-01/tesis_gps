@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Radio,
@@ -17,8 +17,11 @@ import {
   Sliders,
   Car,
 } from 'lucide-react';
-import { socket, TelemetryPayload } from '../services/socketService';
 import { completeRentalApi } from '../services/api';
+import {
+  telemetrySimulationManager,
+  RentalSimulationState,
+} from '../services/telemetrySimulationManager';
 
 export interface ActiveRentalItem {
   id: string;
@@ -41,16 +44,10 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
   onClose,
   onRentalCompleted,
 }) => {
-  const [isSimulating, setIsSimulating] = useState<boolean>(false);
-  const [speed, setSpeed] = useState<number>(0);
-  const [acceleration, setAcceleration] = useState<number>(0);
-  const [altitude] = useState<number>(18.5);
-  const [currentLocation, setCurrentLocation] = useState<{ lat: number; lng: number }>({
-    lat: rental.initial_lat || -2.149,
-    lng: rental.initial_lng || -79.593,
-  });
-  const [isWarning, setIsWarning] = useState<boolean>(false);
-  const [packetsCount, setPacketsCount] = useState<number>(0);
+  // Read existing background simulation state or initialize from rental coordinates
+  const [simState, setSimState] = useState<RentalSimulationState>(() =>
+    telemetrySimulationManager.getState(rental.id, rental.initial_lat, rental.initial_lng)
+  );
   const [isCompleting, setIsCompleting] = useState<boolean>(false);
   const [mapZoom, setMapZoom] = useState<number>(16);
   const [completionResult, setCompletionResult] = useState<{
@@ -59,133 +56,57 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
     max_speed: number;
   } | null>(null);
 
-  const speedRef = useRef(speed);
-  const accelerationRef = useRef(acceleration);
-  const locationRef = useRef(currentLocation);
-  const warningTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
+  // Subscribe to background telemetry manager so updates flow even when modal was closed/reopened
   useEffect(() => {
-    speedRef.current = speed;
-  }, [speed]);
-
-  useEffect(() => {
-    accelerationRef.current = acceleration;
-  }, [acceleration]);
-
-  useEffect(() => {
-    locationRef.current = currentLocation;
-  }, [currentLocation]);
-
-  // Telemetry emission logic
-  const emitTelemetry = useCallback(
-    (override?: { speed?: number; acceleration?: number }) => {
-      const curSpeed = override?.speed !== undefined ? override.speed : speedRef.current;
-      const curAccel = override?.acceleration !== undefined ? override.acceleration : accelerationRef.current;
-
-      const speedFactor = (curSpeed / 40) * 0.00018;
-      const nextLat = Number((locationRef.current.lat + (speedFactor > 0 ? speedFactor * 0.8 : 0)).toFixed(6));
-      const nextLng = Number((locationRef.current.lng + (speedFactor > 0 ? speedFactor * 0.6 : 0)).toFixed(6));
-
-      const payload: TelemetryPayload = {
-        rental_id: rental.id,
-        latitude: nextLat,
-        longitude: nextLng,
-        altitude,
-        speed: curSpeed,
-        acceleration: curAccel,
-        timestamp: new Date().toISOString(),
-      };
-
-      setCurrentLocation({ lat: nextLat, lng: nextLng });
-      socket.emit('telemetry_update', payload);
-
-      setPacketsCount((prev) => prev + 1);
-
-      if (curSpeed > 80 || curAccel < -3.0 || curAccel > 4.0) {
-        setIsWarning(true);
-        if (warningTimeoutRef.current) clearTimeout(warningTimeoutRef.current);
-        warningTimeoutRef.current = setTimeout(() => setIsWarning(false), 2500);
-      }
-    },
-    [rental.id, altitude]
-  );
-
-  // Periodic telemetry transmission loop (only runs when isSimulating is TRUE)
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | null = null;
-    if (isSimulating) {
-      interval = setInterval(() => {
-        emitTelemetry();
-        if (accelerationRef.current !== 0) {
-          const decayed = Number((accelerationRef.current * 0.35).toFixed(2));
-          setAcceleration(Math.abs(decayed) < 0.1 ? 0 : decayed);
-        }
-      }, 2000);
-    }
+    const unsubscribe = telemetrySimulationManager.subscribe(rental.id, (updated) => {
+      setSimState(updated);
+    });
     return () => {
-      if (interval) clearInterval(interval);
+      unsubscribe();
     };
-  }, [isSimulating, emitTelemetry]);
+  }, [rental.id]);
 
-  // Toggle transmission
+  const { isSimulating, speed, acceleration, currentLocation, packetsCount, isWarning } = simState;
+
+  // Toggle transmission (background persists when closing modal)
   const handleToggleSimulation = () => {
-    if (!isSimulating) {
-      setIsSimulating(true);
-      setSpeed(0);
-      setAcceleration(0);
-      emitTelemetry({ speed: 0, acceleration: 0 });
-    } else {
-      setIsSimulating(false);
-      setSpeed(0);
-      setAcceleration(0);
-    }
+    telemetrySimulationManager.toggleTransmission(rental.id);
   };
 
   // Speed adjustments
-  const handleSetSpeed = (newSpeed: number, accel: number = 0) => {
-    if (!isSimulating) return;
-    const clamped = Math.max(0, Math.min(120, newSpeed));
-    setSpeed(clamped);
-    setAcceleration(accel);
-    emitTelemetry({ speed: clamped, acceleration: accel });
-  };
-
   const handleStepSpeed = (delta: number) => {
-    if (!isSimulating) return;
-    const nextSpeed = Math.max(0, Math.min(120, speed + delta));
-    const gentleAccel = delta > 0 ? 0.7 : delta < 0 ? -0.6 : 0;
-    handleSetSpeed(nextSpeed, nextSpeed === 0 ? 0 : gentleAccel);
+    telemetrySimulationManager.adjustSpeed(rental.id, delta);
   };
 
   // Critical Event: Sudden Acceleration (100 km/h)
   const handleSuddenAcceleration = () => {
-    if (!isSimulating) return;
-    handleSetSpeed(100, 4.8);
+    telemetrySimulationManager.triggerSuddenAcceleration(rental.id);
   };
 
   // Critical Event: Hard Braking (0 km/h)
   const handleHardBraking = () => {
-    if (!isSimulating) return;
-    handleSetSpeed(0, -6.8);
+    telemetrySimulationManager.triggerHardBraking(rental.id);
   };
 
   // Recenter map
   const handleRecenter = () => {
-    setCurrentLocation({
-      lat: rental.initial_lat || -2.149,
-      lng: rental.initial_lng || -79.593,
-    });
     setMapZoom(16);
   };
 
   const handleCompleteRental = async () => {
+    if (packetsCount === 0) return;
     setIsCompleting(true);
-    setIsSimulating(false);
+    // Pause background simulation before finalizing
+    telemetrySimulationManager.pauseTransmission(rental.id);
+
     try {
       const response = (await completeRentalApi(rental.id)) as {
         risk_assessment?: { risk_level: string; cluster_id: number };
         summary?: { max_speed: number };
       };
+
+      telemetrySimulationManager.stopAndClear(rental.id);
+
       setCompletionResult({
         risk_level: response.risk_assessment?.risk_level || 'Riesgo Normal',
         cluster_id: response.risk_assessment?.cluster_id ?? 0,

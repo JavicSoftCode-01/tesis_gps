@@ -72,30 +72,67 @@ export const ReportsPage: React.FC = () => {
       .catch(() => {});
   }, []);
 
-  // Restore search query on page refresh if available in database
+  // Restore search query ONLY on browser page reload (F5 / Refresh).
+  // If navigating between pages inside the SPA, session is cleared so ReportsPage starts clean.
   useEffect(() => {
-    const savedCedula = sessionStorage.getItem(SESSION_STORAGE_KEY);
-    if (savedCedula) {
-      setSearchId(savedCedula);
-      executeSearch(savedCedula);
+    let isWindowUnloading = false;
+    const handleBeforeUnload = () => {
+      isWindowUnloading = true;
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    // Detect if this mount was triggered by an actual browser reload (F5)
+    let isPageReload = false;
+    try {
+      const navEntry = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+      if (navEntry) {
+        isPageReload = navEntry.type === 'reload';
+      } else {
+        isPageReload = (window.performance as any)?.navigation?.type === 1;
+      }
+    } catch {
+      isPageReload = false;
     }
+
+    if (isPageReload) {
+      const savedCedula = sessionStorage.getItem(SESSION_STORAGE_KEY);
+      if (savedCedula) {
+        setSearchId(savedCedula);
+        executeSearch(savedCedula, false);
+      }
+    } else {
+      // Arrived from another page via SPA navigation: clear search session
+      sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      // If leaving this page via SPA navigation (not browser unload), clear the search query
+      if (!isWindowUnloading) {
+        sessionStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+    };
   }, []);
 
-  const executeSearch = async (cedula: string) => {
+  const executeSearch = async (cedula: string, showNotification: boolean = true) => {
     const query = cedula.trim();
     if (!query) {
-      showToast('Por favor ingresa un número de cédula para consultar.', 'warning', 5000);
+      if (showNotification) {
+        showToast('Por favor ingresa un número de cédula para consultar.', 'warning', 5000);
+      }
       return;
     }
 
     // Official Ecuadorian Module 10 validation from utils
     const validation = validateEcuadorianCedula(query);
     if (!validation.isValid) {
-      showToast(
-        validation.error || 'Dígito verificador inválido (Módulo 10). Cédula ecuatoriana no válida.',
-        'error',
-        5000
-      );
+      if (showNotification) {
+        showToast(
+          validation.error || 'Dígito verificador inválido (Módulo 10). Cédula ecuatoriana no válida.',
+          'error',
+          5000
+        );
+      }
       return;
     }
 
@@ -109,19 +146,25 @@ export const ReportsPage: React.FC = () => {
         setSearchedProfile(profile);
         setHasSearched(true);
         sessionStorage.setItem(SESSION_STORAGE_KEY, query);
-        showToast(`Historial telemático de ${profile.full_name} auditado en tiempo real.`, 'success', 5000);
+        if (showNotification) {
+          showToast(`Historial telemático de ${profile.full_name} auditado en tiempo real.`, 'success', 5000);
+        }
       } else {
         setSearchedProfile(null);
         setHasSearched(true);
         setSearchError('No se encontró ningún conductor con historial finalizado.');
-        showToast('No se encontró ningún conductor registrado con la cédula ingresada.', 'info', 5000);
+        if (showNotification) {
+          showToast('No se encontró ningún conductor registrado con la cédula ingresada.', 'info', 5000);
+        }
       }
     } catch (err: unknown) {
       setSearchedProfile(null);
       setHasSearched(true);
       const errorMsg = (err as any)?.response?.data?.error || 'No se encontró ningún historial registrado para la cédula ingresada.';
       setSearchError(errorMsg);
-      showToast(errorMsg, 'info', 5000);
+      if (showNotification) {
+        showToast(errorMsg, 'info', 5000);
+      }
     } finally {
       setLoading(false);
     }
@@ -129,7 +172,7 @@ export const ReportsPage: React.FC = () => {
 
   const handleQuickSelect = (id: string) => {
     setSearchId(id);
-    executeSearch(id);
+    executeSearch(id, true);
   };
 
   const handleReset = () => {
