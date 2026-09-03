@@ -12,6 +12,12 @@ import {
   ChevronRight,
 } from 'lucide-react';
 
+import {
+  SECURE_ROUTE_TOKENS,
+  resolveTokenToRouteKey,
+  ROUTE_KEY_LABELS,
+} from '../../security/routeSecurity';
+
 interface NavGroup {
   groupName: string;
   items: {
@@ -26,21 +32,42 @@ const NAV_GROUPS: NavGroup[] = [
   {
     groupName: 'OPERACIONES',
     items: [
-      { name: 'Dashboard Central', to: '/', icon: LayoutDashboard },
-      { name: 'Simulador GPS', to: '/simulator', icon: Radio, badge: 'Demo' },
+      {
+        name: 'Dashboard Central',
+        to: `/v/${SECURE_ROUTE_TOKENS.DASHBOARD}`,
+        icon: LayoutDashboard,
+      },
+      {
+        name: 'Simulador GPS',
+        to: `/v/${SECURE_ROUTE_TOKENS.SIMULATOR}`,
+        icon: Radio,
+        badge: 'Demo',
+      },
     ],
   },
   {
     groupName: 'GESTIÓN DE FLOTA',
     items: [
-      { name: 'Flota de Vehículos', to: '/vehicles', icon: Car },
-      { name: 'Conductores', to: '/clients', icon: Users },
+      {
+        name: 'Flota de Vehículos',
+        to: `/v/${SECURE_ROUTE_TOKENS.VEHICLES}`,
+        icon: Car,
+      },
+      {
+        name: 'Conductores',
+        to: `/v/${SECURE_ROUTE_TOKENS.CLIENTS}`,
+        icon: Users,
+      },
     ],
   },
   {
     groupName: 'INTELIGENCIA & AUDITORÍA',
     items: [
-      { name: 'Auditoría & Reportes', to: '/reports', icon: BarChart3 },
+      {
+        name: 'Auditoría & Reportes',
+        to: `/v/${SECURE_ROUTE_TOKENS.REPORTS}`,
+        icon: BarChart3,
+      },
     ],
   },
 ];
@@ -49,20 +76,15 @@ export const MainLayout: React.FC = () => {
   const location = useLocation();
 
   const getBreadcrumbPageName = () => {
-    switch (location.pathname) {
-      case '/':
-        return 'Dashboard Central';
-      case '/simulator':
-        return 'Simulador GPS';
-      case '/vehicles':
-        return 'Flota de Vehículos';
-      case '/clients':
-        return 'Conductores';
-      case '/reports':
-        return 'Auditoría & Reportes';
-      default:
-        return 'Panel General';
+    // Extract token from /v/:token
+    if (location.pathname.startsWith('/v/')) {
+      const token = location.pathname.replace('/v/', '');
+      const matchedKey = resolveTokenToRouteKey(token);
+      if (matchedKey) {
+        return ROUTE_KEY_LABELS[matchedKey];
+      }
     }
+    return 'Dashboard Central';
   };
 
   return (

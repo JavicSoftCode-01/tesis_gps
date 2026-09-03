@@ -14,6 +14,10 @@ import rentalRoutes from './routes/rentalRoutes';
 import clientRoutes from './routes/clientRoutes';
 import { processTelemetryUpdate } from './services/telemetryService';
 import { TelemetryPayload } from './types/telemetry';
+import {
+  securityHeadersMiddleware,
+  wafThreatInterceptor,
+} from './middlewares/securityMiddleware';
 
 dotenv.config();
 
@@ -31,9 +35,11 @@ const io: Server = new Server(server, {
   },
 });
 
-// Middlewares
+// Enterprise Security Middlewares
+app.use(securityHeadersMiddleware);
 app.use(cors());
 app.use(express.json());
+app.use(wafThreatInterceptor);
 
 // Health Check Endpoint
 app.get('/health', (_req: Request, res: Response): void => {
