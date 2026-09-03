@@ -103,11 +103,13 @@ export const ReportsPage: React.FC = () => {
     setSearchError('');
     try {
       const response = await fetchClientAuditApi(query);
-      if (response.success && response.data) {
-        setSearchedProfile(response.data);
+      const profile: DriverProfile | null = response?.national_id ? response : (response?.data ? response.data : null);
+
+      if (profile && profile.national_id) {
+        setSearchedProfile(profile);
         setHasSearched(true);
         sessionStorage.setItem(SESSION_STORAGE_KEY, query);
-        showToast(`Historial telemático de ${response.data.full_name} auditado en tiempo real.`, 'success', 5000);
+        showToast(`Historial telemático de ${profile.full_name} auditado en tiempo real.`, 'success', 5000);
       } else {
         setSearchedProfile(null);
         setHasSearched(true);
@@ -119,7 +121,7 @@ export const ReportsPage: React.FC = () => {
       setHasSearched(true);
       const errorMsg = (err as any)?.response?.data?.error || 'No se encontró ningún historial registrado para la cédula ingresada.';
       setSearchError(errorMsg);
-      showToast(errorMsg, 'error', 5000);
+      showToast(errorMsg, 'info', 5000);
     } finally {
       setLoading(false);
     }

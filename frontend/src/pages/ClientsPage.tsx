@@ -152,15 +152,17 @@ export const ClientsPage: React.FC = () => {
   const countNoHistory = activeClients.filter((c) => getClientCategory(c) === 'NO_HISTORY').length;
 
   // Prioritization Sorting:
-  // 1. Fiable (Conductor evaluado con viajes seguros)
-  // 2. Sin Historial (Conductor nuevo registrado sin alquileres)
-  // 3. Riesgo Medio (Observación preventiva)
-  // 4. Dado de Baja / Riesgo Alto (Inhabilitado)
+  // 1. Sin Calificación IA / Sin Historial (Nuevos primerizos -> SIEMPRE PRIMERO)
+  // 2. Conductor Fiable (Evaluado por IA con bajo riesgo)
+  // 3. Advertencia (Riesgo Medio)
+  // 4. Dado de Baja / Riesgo Alto (Inhabilitado -> ÚLTIMO)
+  // Dentro del mismo grupo, el último registrado va arriba (created_at desc)
   const sortedClients = [...activeClients].sort((a, b) => {
-    const rankMap = { RELIABLE: 1, NO_HISTORY: 2, MEDIUM: 3, HIGH: 4 };
+    const rankMap = { NO_HISTORY: 1, RELIABLE: 2, MEDIUM: 3, HIGH: 4 };
     const rankA = rankMap[getClientCategory(a)];
     const rankB = rankMap[getClientCategory(b)];
-    return rankA - rankB;
+    if (rankA !== rankB) return rankA - rankB;
+    return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
   });
 
   const filtered = sortedClients.filter((c) => {
@@ -390,78 +392,9 @@ export const ClientsPage: React.FC = () => {
             />
           </div>
 
-          {/* Interactive Tabs Filter (Horizontally Aligned with Soft Translucent Corporate Palette) */}
+          {/* Interactive Tabs Filter (Horizontally Aligned: 1. Sin Historial -> 2. Fiable -> 3. Riesgo Medio -> 4. Riesgo Alto -> 5. Todos) */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* 1. Tab: Fiable */}
-            <button
-              type="button"
-              onClick={() => setFilterTab('RELIABLE')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[0.85rem] font-bold transition-all cursor-pointer shadow-2xs ${
-                filterTab === 'RELIABLE'
-                  ? 'bg-emerald-100 text-emerald-900 border border-emerald-300 ring-2 ring-emerald-500/20'
-                  : 'bg-emerald-50/70 text-emerald-700/80 border border-emerald-200/60 hover:bg-emerald-100/70 hover:text-emerald-900'
-              }`}
-            >
-              <ShieldCheck className="w-4 h-4 stroke-[2.2]" />
-              <span>Fiable</span>
-              <span
-                className={`ml-1 px-1.5 py-0.2 rounded-full text-xs font-mono font-extrabold ${
-                  filterTab === 'RELIABLE'
-                    ? 'bg-emerald-200 text-emerald-950'
-                    : 'bg-emerald-100/80 text-emerald-800'
-                }`}
-              >
-                {countReliable}
-              </span>
-            </button>
-
-            {/* 2. Tab: Riesgo Medio */}
-            <button
-              type="button"
-              onClick={() => setFilterTab('MEDIUM')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[0.85rem] font-bold transition-all cursor-pointer shadow-2xs ${
-                filterTab === 'MEDIUM'
-                  ? 'bg-amber-100 text-amber-900 border border-amber-300 ring-2 ring-amber-500/20'
-                  : 'bg-amber-50/70 text-amber-700/80 border border-amber-200/60 hover:bg-amber-100/70 hover:text-amber-900'
-              }`}
-            >
-              <AlertTriangle className="w-4 h-4 stroke-[2.2]" />
-              <span>Riesgo Medio</span>
-              <span
-                className={`ml-1 px-1.5 py-0.2 rounded-full text-xs font-mono font-extrabold ${
-                  filterTab === 'MEDIUM'
-                    ? 'bg-amber-200 text-amber-950'
-                    : 'bg-amber-100/80 text-amber-800'
-                }`}
-              >
-                {countMedium}
-              </span>
-            </button>
-
-            {/* 3. Tab: Riesgo Alto */}
-            <button
-              type="button"
-              onClick={() => setFilterTab('HIGH')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[0.85rem] font-bold transition-all cursor-pointer shadow-2xs ${
-                filterTab === 'HIGH'
-                  ? 'bg-red-100 text-red-900 border border-red-300 ring-2 ring-red-500/20'
-                  : 'bg-red-50/70 text-red-700/80 border border-red-200/60 hover:bg-red-100/70 hover:text-red-900'
-              }`}
-            >
-              <ShieldAlert className="w-4 h-4 stroke-[2.2]" />
-              <span>Riesgo Alto</span>
-              <span
-                className={`ml-1 px-1.5 py-0.2 rounded-full text-xs font-mono font-extrabold ${
-                  filterTab === 'HIGH'
-                    ? 'bg-red-200 text-red-950'
-                    : 'bg-red-100/80 text-red-800'
-                }`}
-              >
-                {countHigh}
-              </span>
-            </button>
-
-            {/* 4. Tab: Sin Historial (Nuevo) */}
+            {/* 1. Tab: Sin Historial (Primerizos / Nuevos - PRIMERO) */}
             <button
               type="button"
               onClick={() => setFilterTab('NO_HISTORY')}
@@ -484,7 +417,76 @@ export const ClientsPage: React.FC = () => {
               </span>
             </button>
 
-            {/* 5. Tab: Todos (At the right end) */}
+            {/* 2. Tab: Fiable */}
+            <button
+              type="button"
+              onClick={() => setFilterTab('RELIABLE')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[0.85rem] font-bold transition-all cursor-pointer shadow-2xs ${
+                filterTab === 'RELIABLE'
+                  ? 'bg-emerald-100 text-emerald-900 border border-emerald-300 ring-2 ring-emerald-500/20'
+                  : 'bg-emerald-50/70 text-emerald-700/80 border border-emerald-200/60 hover:bg-emerald-100/70 hover:text-emerald-900'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4 stroke-[2.2]" />
+              <span>Fiable</span>
+              <span
+                className={`ml-1 px-1.5 py-0.2 rounded-full text-xs font-mono font-extrabold ${
+                  filterTab === 'RELIABLE'
+                    ? 'bg-emerald-200 text-emerald-950'
+                    : 'bg-emerald-100/80 text-emerald-800'
+                }`}
+              >
+                {countReliable}
+              </span>
+            </button>
+
+            {/* 3. Tab: Riesgo Medio */}
+            <button
+              type="button"
+              onClick={() => setFilterTab('MEDIUM')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[0.85rem] font-bold transition-all cursor-pointer shadow-2xs ${
+                filterTab === 'MEDIUM'
+                  ? 'bg-amber-100 text-amber-900 border border-amber-300 ring-2 ring-amber-500/20'
+                  : 'bg-amber-50/70 text-amber-700/80 border border-amber-200/60 hover:bg-amber-100/70 hover:text-amber-900'
+              }`}
+            >
+              <AlertTriangle className="w-4 h-4 stroke-[2.2]" />
+              <span>Riesgo Medio</span>
+              <span
+                className={`ml-1 px-1.5 py-0.2 rounded-full text-xs font-mono font-extrabold ${
+                  filterTab === 'MEDIUM'
+                    ? 'bg-amber-200 text-amber-950'
+                    : 'bg-amber-100/80 text-amber-800'
+                }`}
+              >
+                {countMedium}
+              </span>
+            </button>
+
+            {/* 4. Tab: Riesgo Alto */}
+            <button
+              type="button"
+              onClick={() => setFilterTab('HIGH')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[0.85rem] font-bold transition-all cursor-pointer shadow-2xs ${
+                filterTab === 'HIGH'
+                  ? 'bg-red-100 text-red-900 border border-red-300 ring-2 ring-red-500/20'
+                  : 'bg-red-50/70 text-red-700/80 border border-red-200/60 hover:bg-red-100/70 hover:text-red-900'
+              }`}
+            >
+              <ShieldAlert className="w-4 h-4 stroke-[2.2]" />
+              <span>Riesgo Alto</span>
+              <span
+                className={`ml-1 px-1.5 py-0.2 rounded-full text-xs font-mono font-extrabold ${
+                  filterTab === 'HIGH'
+                    ? 'bg-red-200 text-red-950'
+                    : 'bg-red-100/80 text-red-800'
+                }`}
+              >
+                {countHigh}
+              </span>
+            </button>
+
+            {/* 5. Tab: Todos (Al final a la derecha) */}
             <button
               type="button"
               onClick={() => setFilterTab('ALL')}

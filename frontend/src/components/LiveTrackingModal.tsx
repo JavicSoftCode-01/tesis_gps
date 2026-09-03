@@ -477,13 +477,10 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
 
                   {/* Speed Controls Section */}
                   <div className="space-y-3">
-                    <div className="flex justify-between items-center text-[0.85rem]">
+                    <div className="flex items-center text-[0.85rem]">
                       <span className="font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                         <Sliders className="w-4 h-4 text-blue-600" />
                         Velocidad Configurada
-                      </span>
-                      <span className="font-mono font-extrabold text-[1.05rem] text-blue-700 bg-blue-50 px-3 py-1 rounded-xl border border-blue-200 shadow-2xs">
-                        {speed} km/h
                       </span>
                     </div>
 
@@ -493,43 +490,6 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                         <span>Inicia la transmisión para activar los controles de velocidad.</span>
                       </div>
                     )}
-
-                    {/* Speed Slider */}
-                    <input
-                      type="range"
-                      min={0}
-                      max={120}
-                      step={5}
-                      value={speed}
-                      disabled={!isSimulating}
-                      onChange={(e) => handleSetSpeed(Number(e.target.value), 0.5)}
-                      className="w-full accent-blue-600 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                    />
-
-                    {/* Quick Presets */}
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {[
-                        { label: '0', full: '0 km/h', value: 0 },
-                        { label: '30', full: 'Urbana', value: 30 },
-                        { label: '50', full: 'Avenida', value: 50 },
-                        { label: '70', full: 'Vía Rápida', value: 70 },
-                      ].map((item) => (
-                        <button
-                          key={item.value}
-                          type="button"
-                          disabled={!isSimulating}
-                          onClick={() => handleSetSpeed(item.value)}
-                          className={`py-1.5 px-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer shadow-2xs ${
-                            speed === item.value
-                              ? 'bg-blue-600 text-white border-blue-600'
-                              : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                          } disabled:opacity-40 disabled:cursor-not-allowed`}
-                        >
-                          <div>{item.label} km/h</div>
-                          <div className="text-[9px] font-normal opacity-80">{item.full}</div>
-                        </button>
-                      ))}
-                    </div>
 
                     {/* Step Adjustment Buttons */}
                     <div className="grid grid-cols-2 gap-3 pt-0.5">
@@ -612,16 +572,25 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                   </div>
                 </div>
 
-                {/* Finalize Rental CTA */}
-                <div className="pt-3 border-t border-slate-100">
+                {/* Finalize Rental CTA with Telemetry Guard */}
+                <div className="pt-3 border-t border-slate-100 space-y-2">
                   <button
                     type="button"
                     onClick={handleCompleteRental}
-                    disabled={isCompleting}
-                    className="w-full py-3.5 px-4 bg-red-600 hover:bg-red-700 active:scale-95 text-white font-extrabold text-[0.875rem] rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-md shadow-red-600/20"
+                    disabled={isCompleting || packetsCount === 0}
+                    className={`w-full py-3.5 px-4 font-extrabold text-[0.875rem] rounded-xl transition-all flex items-center justify-center gap-2 shadow-md ${
+                      packetsCount === 0
+                        ? 'bg-slate-200 text-slate-400 border border-slate-300/80 cursor-not-allowed shadow-none'
+                        : 'bg-red-600 hover:bg-red-700 active:scale-95 text-white cursor-pointer shadow-red-600/20'
+                    }`}
                   >
                     {isCompleting ? (
                       <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    ) : packetsCount === 0 ? (
+                      <>
+                        <Lock className="w-4.5 h-4.5 stroke-[2.2]" />
+                        <span>Finalizar Contrato (Requiere Telemetría)</span>
+                      </>
                     ) : (
                       <>
                         <CheckCircle2 className="w-4.5 h-4.5 stroke-[2.2]" />
@@ -629,6 +598,26 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                       </>
                     )}
                   </button>
+
+                  {/* Informative Telemetry Status Footnote */}
+                  <div className="flex justify-center text-[0.75rem] font-medium pt-0.5">
+                    {packetsCount === 0 ? (
+                      <span className="text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200/80 inline-flex items-center gap-1.5 shadow-2xs">
+                        <Lock className="w-3.5 h-3.5 text-amber-600" />
+                        Inicia la transmisión para registrar telemetría antes de finalizar.
+                      </span>
+                    ) : isSimulating ? (
+                      <span className="text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200/80 inline-flex items-center gap-1.5 shadow-2xs">
+                        <Radio className="w-3.5 h-3.5 text-blue-600 animate-pulse" />
+                        En transmisión ({packetsCount} paquetes). Puedes finalizar en cualquier momento.
+                      </span>
+                    ) : (
+                      <span className="text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200/80 inline-flex items-center gap-1.5 shadow-2xs">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        Transmisión pausada ({packetsCount} paquetes). Listo para dictamen de IA.
+                      </span>
+                    )}
+                  </div>
                 </div>
               </>
             )}

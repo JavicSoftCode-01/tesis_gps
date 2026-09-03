@@ -79,6 +79,9 @@ export const DashboardPage: React.FC = () => {
       // Map Drivers for NewRentalModal
       const mappedDrivers: DriverOption[] = clientsData.map((c: any) => {
         const completed = (c.rentals || []).filter((r: any) => r.status === 'COMPLETED');
+        const hasActiveRental =
+          (c.rentals || []).some((r: any) => r.status === 'ACTIVE') ||
+          activeRentalsData.some((ar: any) => ar.client_id === c.id || ar.client?.id === c.id);
         const totalCompleted = completed.length;
         const highCount = completed.filter((r: any) => (r.risk_score || 0) >= 70).length;
         const medCount = completed.filter((r: any) => (r.risk_score || 0) >= 40 && (r.risk_score || 0) < 70).length;
@@ -100,6 +103,7 @@ export const DashboardPage: React.FC = () => {
           risk_level: riskLevel,
           high_risk_count: highCount,
           medium_risk_count: medCount,
+          has_active_rental: hasActiveRental,
         };
       });
       setDrivers(mappedDrivers);

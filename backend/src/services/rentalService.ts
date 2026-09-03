@@ -115,7 +115,18 @@ export const completeRental = async (rentalId: string): Promise<CompleteRentalRe
     throw new Error(`Rental session '${rentalId}' is already finalized.`);
   }
 
-  // 2. Aggregate telemetry metrics with Prisma
+  // 2. Validate that telemetry has been recorded (Protection against empty trip finalization)
+  const telemetryCount = await prisma.telemetry.count({
+    where: { rental_id: rentalId },
+  });
+
+  if (telemetryCount === 0) {
+    throw new Error(
+      'No se puede finalizar un contrato de alquiler sin registros de telemetría. El vehículo debe iniciar ruta y transmitir datos telemáticos antes de ser auditado por IA.'
+    );
+  }
+
+  // 3. Aggregate telemetry metrics with Prisma
   const [speedMetrics, hardBrakingCount, suddenAccelCount] = await Promise.all([
     prisma.telemetry.aggregate({
       where: { rental_id: rentalId },
