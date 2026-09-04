@@ -16,17 +16,20 @@ const KMEANS_HEALTH_URL = process.env.KMEANS_API_URL
   ? `${process.env.KMEANS_API_URL}/health`
   : 'http://127.0.0.1:8000/health';
 
-/**
- * GET /api/system/services-status
- * Diagnoses active states of all 3 system tiers in real time.
- */
-router.get('/services-status', async (_req: Request, res: Response): Promise<void> => {
+export interface SystemHealthStatus {
+  websocket: boolean;
+  kmeans_ai: boolean;
+  database: boolean;
+  timestamp: string;
+}
+
+export async function getSystemHealth(): Promise<SystemHealthStatus> {
   let kmeansOnline = false;
   let dbOnline = false;
 
-  // 1. Verify K-Means AI Microservice on :8000
+  // 1. Verify K-Means AI Microservice on :8000 (fast 1000ms timeout)
   try {
-    const aiRes = await axios.get(KMEANS_HEALTH_URL, { timeout: 1500 });
+    const aiRes = await axios.get(KMEANS_HEALTH_URL, { timeout: 1000 });
     if (aiRes.status === 200 && aiRes.data?.status === 'healthy') {
       kmeansOnline = true;
     }
@@ -42,14 +45,33 @@ router.get('/services-status', async (_req: Request, res: Response): Promise<voi
     dbOnline = false;
   }
 
+  return {
+    websocket: true,
+    kmeans_ai: kmeansOnline,
+    database: dbOnline,
+    timestamp: new Date().toISOString(),
+  };
+}
+
+/**
+ * GET /api/system/services-status
+ * Diagnoses active states of all 3 system tiers in real time with anti-cache headers.
+ */
+router.get('/services-status', async (_req: Request, res: Response): Promise<void> => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+
+  const health = await getSystemHealth();
+
   res.status(200).json({
     success: true,
     services: {
-      websocket: true, // Backend process is actively serving this request and WebSocket
-      kmeans_ai: kmeansOnline,
-      database: dbOnline,
+      websocket: health.websocket,
+      kmeans_ai: health.kmeans_ai,
+      database: health.database,
     },
-    timestamp: new Date().toISOString(),
+    timestamp: health.timestamp,
   });
 });
 

@@ -18,7 +18,7 @@ import { Telemetry } from '@prisma/client';
 export const saveTelemetry = async (data: TelemetryPayload): Promise<Telemetry> => {
   return await prisma.telemetry.create({
     data: {
-      rental_id: data.rental_id,
+      trip_id: data.trip_id,
       latitude: data.latitude,
       longitude: data.longitude,
       altitude: data.altitude,

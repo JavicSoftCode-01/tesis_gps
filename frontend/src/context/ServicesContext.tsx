@@ -62,13 +62,22 @@ export const ServicesProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     socket.on('disconnect', () => {
       setWsOnline(false);
+      setAiOnline(false);
+    });
+
+    // Real-time reactive WebSocket status broadcast from backend
+    socket.on('services_status_update', (status: { websocket: boolean; kmeans_ai: boolean; database: boolean }) => {
+      setWsOnline(status.websocket);
+      setAiOnline(status.kmeans_ai);
+      setDbOnline(status.database);
+      setLastChecked(new Date());
     });
 
     // 2. Initial health check
     checkServices();
 
-    // 3. Heartbeat polling every 2.5 seconds for instant multi-service synchronization
-    const timer = setInterval(checkServices, 2500);
+    // 3. Heartbeat polling every 2.0 seconds as fallback
+    const timer = setInterval(checkServices, 2000);
 
     return () => {
       socket.disconnect();

@@ -6,7 +6,7 @@
  */
 
 export interface TelemetryPayload {
-  rental_id: string;
+  trip_id: string;
   latitude: number;
   longitude: number;
   altitude: number;

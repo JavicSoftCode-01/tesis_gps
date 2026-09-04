@@ -204,9 +204,15 @@ export const getActiveRentals = async (_req: Request, res: Response): Promise<vo
       include: {
         client: true,
         vehicle: true,
-        telemetries: {
+        trips: {
+          orderBy: { start_time: 'desc' },
           take: 1,
-          orderBy: { timestamp: 'desc' },
+          include: {
+            telemetries: {
+              take: 1,
+              orderBy: { timestamp: 'desc' },
+            },
+          },
         },
       },
       orderBy: { start_time: 'desc' },

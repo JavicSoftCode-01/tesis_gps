@@ -10,7 +10,7 @@
  * 3. Automatic cleanup of finalized or orphaned rental sessions preventing cross-contamination.
  */
 
-import { socket, TelemetryPayload } from './socketService';
+import { socket } from './socketService';
 
 export interface RouteWaypoint {
   lat: number;
@@ -47,6 +47,7 @@ export interface RentalSimulationState {
   waypointIndex: number;
   segmentProgress: number; // 0.0 to 1.0 along current street segment
   route?: RouteWaypoint[];
+  tripId?: string;
 }
 
 type Listener = (state: RentalSimulationState) => void;
@@ -75,6 +76,7 @@ class TelemetrySimulationManager {
         waypointIndex: state.waypointIndex,
         segmentProgress: state.segmentProgress,
         route: state.route,
+        tripId: state.tripId,
         lastSaved: Date.now(),
       });
       localStorage.setItem(`${STORAGE_PREFIX}${rentalId}`, serialized);
@@ -113,6 +115,7 @@ class TelemetrySimulationManager {
           waypointIndex: Number(parsed.waypointIndex) || 0,
           segmentProgress: Number(parsed.segmentProgress) || 0,
           route: parsed.route || undefined,
+          tripId: parsed.tripId || undefined,
         };
       }
     } catch {
@@ -217,16 +220,40 @@ class TelemetrySimulationManager {
   }
 
   /**
-   * Sets a custom OSRM-calculated route for this rental session
+   * Sets a custom OSRM-calculated route for this rental session and registers the trip in the backend.
    */
-  public setRoute(rentalId: string, customRoute: RouteWaypoint[]): void {
+  public async setRoute(rentalId: string, customRoute: RouteWaypoint[]): Promise<void> {
     const state = this.getState(rentalId);
     state.route = customRoute;
     state.waypointIndex = 0;
     state.segmentProgress = 0;
+    
     if (customRoute.length > 0) {
       state.currentLocation = { lat: customRoute[0].lat, lng: customRoute[0].lng };
+      
+      // Register Trip in Backend
+      try {
+        const url = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
+        const res = await fetch(`${url}/trips`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+             rental_id: rentalId,
+             origin_lat: customRoute[0].lat,
+             origin_lng: customRoute[0].lng,
+             dest_lat: customRoute[customRoute.length - 1].lat,
+             dest_lng: customRoute[customRoute.length - 1].lng
+          })
+        });
+        const data = await res.json();
+        if (data.success && data.trip) {
+          state.tripId = data.trip.id;
+        }
+      } catch (err) {
+        console.error("Failed to register trip in backend", err);
+      }
     }
+    this.saveToStorage(rentalId, state);
     this.notify(rentalId);
   }
 
@@ -322,17 +349,18 @@ class TelemetrySimulationManager {
     state.acceleration = curAccel;
     state.packetsCount += 1;
 
-    const payload: TelemetryPayload = {
-      rental_id: rentalId,
-      latitude: state.currentLocation.lat,
-      longitude: state.currentLocation.lng,
-      altitude: state.altitude,
-      speed: curSpeed,
-      acceleration: curAccel,
-      timestamp: new Date().toISOString(),
-    };
-
-    socket.emit('telemetry_update', payload);
+    if (state.tripId) {
+      const payload: any = {
+        trip_id: state.tripId,
+        latitude: state.currentLocation.lat,
+        longitude: state.currentLocation.lng,
+        altitude: state.altitude,
+        speed: curSpeed,
+        acceleration: curAccel,
+        timestamp: new Date().toISOString(),
+      };
+      socket.emit('telemetry_update', payload);
+    }
 
     if (curSpeed > 80 || curAccel < -3.0 || curAccel > 4.0) {
       state.isWarning = true;

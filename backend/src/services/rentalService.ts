@@ -117,7 +117,7 @@ export const completeRental = async (rentalId: string): Promise<CompleteRentalRe
 
   // 2. Validate that telemetry has been recorded (Protection against empty trip finalization)
   const telemetryCount = await prisma.telemetry.count({
-    where: { rental_id: rentalId },
+    where: { trip: { rental_id: rentalId } },
   });
 
   if (telemetryCount === 0) {
@@ -129,19 +129,19 @@ export const completeRental = async (rentalId: string): Promise<CompleteRentalRe
   // 3. Aggregate telemetry metrics with Prisma
   const [speedMetrics, hardBrakingCount, suddenAccelCount] = await Promise.all([
     prisma.telemetry.aggregate({
-      where: { rental_id: rentalId },
+      where: { trip: { rental_id: rentalId } },
       _max: { speed: true },
       _avg: { speed: true },
     }),
     prisma.telemetry.count({
       where: {
-        rental_id: rentalId,
+        trip: { rental_id: rentalId },
         acceleration: { lt: -3.0 },
       },
     }),
     prisma.telemetry.count({
       where: {
-        rental_id: rentalId,
+        trip: { rental_id: rentalId },
         acceleration: { gt: 3.0 },
       },
     }),

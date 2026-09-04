@@ -16,8 +16,8 @@ import { Telemetry } from '@prisma/client';
  * @throws Error if validation constraints are violated.
  */
 export const validateTelemetryPayload = (data: TelemetryPayload): void => {
-  if (!data.rental_id || typeof data.rental_id !== 'string' || data.rental_id.trim() === '') {
-    throw new Error('Invalid telemetry payload: rental_id is required and must be a non-empty string.');
+  if (!data.trip_id || typeof data.trip_id !== 'string' || data.trip_id.trim() === '') {
+    throw new Error('Invalid telemetry payload: trip_id is required and must be a non-empty string.');
   }
 
   if (typeof data.latitude !== 'number' || isNaN(data.latitude) || data.latitude < -90 || data.latitude > 90) {

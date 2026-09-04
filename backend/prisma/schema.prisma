@@ -50,15 +50,33 @@ model Rental {
 
   client      Client    @relation(fields: [client_id], references: [id])
   vehicle     Vehicle   @relation(fields: [vehicle_id], references: [id])
-  telemetries Telemetry[]
+  trips       Trip[]
 
   @@index([status, vehicle_id])
   @@map("rentals")
 }
 
+model Trip {
+  id          String    @id @default(uuid())
+  rental_id   String
+  start_time  DateTime  @default(now())
+  end_time    DateTime?
+  status      String    @default("ACTIVE") // ACTIVE, COMPLETED
+  origin_lat  Float?
+  origin_lng  Float?
+  dest_lat    Float?
+  dest_lng    Float?
+
+  rental      Rental      @relation(fields: [rental_id], references: [id])
+  telemetries Telemetry[]
+
+  @@index([rental_id])
+  @@map("trips")
+}
+
 model Telemetry {
   id           String   @id @default(uuid())
-  rental_id    String
+  trip_id      String
   latitude     Float
   longitude    Float
   altitude     Float
@@ -66,9 +84,9 @@ model Telemetry {
   acceleration Float
   timestamp    DateTime @default(now())
 
-  rental Rental @relation(fields: [rental_id], references: [id])
+  trip Trip @relation(fields: [trip_id], references: [id], onDelete: Cascade)
 
-  @@index([rental_id])
+  @@index([trip_id])
   @@index([timestamp])
   @@map("telemetries")
 }

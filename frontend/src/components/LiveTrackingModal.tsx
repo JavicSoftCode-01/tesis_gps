@@ -59,6 +59,12 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
   const [destinationMarker, setDestinationMarker] = useState<{lat: number, lng: number} | null>(null);
   const [osrmRoute, setOsrmRoute] = useState<[number, number][] | null>(null);
 
+  // Map panning states
+  const [cameraOffset, setCameraOffset] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const [hasDragged, setHasDragged] = useState(false);
+
   // Subscribe to background telemetry manager so updates flow even when modal was closed/reopened
   useEffect(() => {
     const unsubscribe = telemetrySimulationManager.subscribe(rental.id, (updated) => {
@@ -153,8 +159,8 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
 
   const centerTileX = Math.floor(exactTileX);
   const centerTileY = Math.floor(exactTileY);
-  const pixelOffsetX = (exactTileX - centerTileX) * 256;
-  const pixelOffsetY = (exactTileY - centerTileY) * 256;
+  const pixelOffsetX = (exactTileX - centerTileX) * 256 - cameraOffset.x;
+  const pixelOffsetY = (exactTileY - centerTileY) * 256 - cameraOffset.y;
 
   const tileGrid = [-2, -1, 0, 1, 2].flatMap((dx) =>
     [-2, -1, 0, 1, 2].map((dy) => ({
@@ -171,12 +177,33 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
     const exactTargetTileY = ((1 - Math.log(Math.tan(latRadTarget) + 1 / Math.cos(latRadTarget)) / Math.PI) / 2) * nTiles;
     
     return {
-      dx: (exactTargetTileX - exactTileX) * 256,
-      dy: (exactTargetTileY - exactTileY) * 256,
+      dx: (exactTargetTileX - exactTileX) * 256 + cameraOffset.x,
+      dy: (exactTargetTileY - exactTileY) * 256 + cameraOffset.y,
     };
   };
 
+  const handleMapMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    setIsDragging(true);
+    setHasDragged(false);
+    setDragStart({ x: e.clientX, y: e.clientY });
+  };
+
+  const handleMapMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isDragging) return;
+    setHasDragged(true);
+    const dx = e.clientX - dragStart.x;
+    const dy = e.clientY - dragStart.y;
+    setCameraOffset(prev => ({ x: prev.x + dx, y: prev.y + dy }));
+    setDragStart({ x: e.clientX, y: e.clientY });
+  };
+
+  const handleMapMouseUpOrLeave = () => {
+    setIsDragging(false);
+  };
+
   const handleMapClick = async (e: React.MouseEvent<HTMLDivElement>) => {
+    if (hasDragged) return; // Ignore click if user was panning
+
     // 1. Calculate clicked lat/lng
     const rect = e.currentTarget.getBoundingClientRect();
     const centerX = rect.width / 2;
@@ -184,8 +211,8 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
     const pixelDx = e.clientX - rect.left - centerX;
     const pixelDy = e.clientY - rect.top - centerY;
 
-    const targetTileX = exactTileX + pixelDx / 256;
-    const targetTileY = exactTileY + pixelDy / 256;
+    const targetTileX = exactTileX + (pixelDx - cameraOffset.x) / 256;
+    const targetTileY = exactTileY + (pixelDy - cameraOffset.y) / 256;
 
     const targetLng = (targetTileX / nTiles) * 360 - 180;
     const n = Math.PI - 2 * Math.PI * targetTileY / nTiles;
@@ -256,7 +283,11 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
           {/* Left Column: Real-Time OpenStreetMap Canvas (7 cols) */}
           <div 
-            className="lg:col-span-7 relative bg-[#f2efe9] border-r border-slate-200/70 overflow-hidden select-none cursor-crosshair"
+            className={`lg:col-span-7 relative bg-[#f2efe9] border-r border-slate-200/70 overflow-hidden select-none ${isDragging ? 'cursor-grabbing' : 'cursor-crosshair'}`}
+            onMouseDown={handleMapMouseDown}
+            onMouseMove={handleMapMouseMove}
+            onMouseUp={handleMapMouseUpOrLeave}
+            onMouseLeave={handleMapMouseUpOrLeave}
             onClick={handleMapClick}
           >
             {/* Map Tiles Layer */}
@@ -320,7 +351,14 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
             )}
 
             {/* Vehicle Beacon & Pin at Center */}
-            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none flex flex-col items-center">
+            <div 
+              className="absolute z-20 pointer-events-none flex flex-col items-center"
+              style={{
+                left: `calc(50% + ${cameraOffset.x}px)`,
+                top: `calc(50% + ${cameraOffset.y}px)`,
+                transform: 'translate(-50%, -50%)'
+              }}
+            >
               <div className="relative flex items-center justify-center">
                 {isSimulating && (
                   <span className="animate-ping absolute w-10 h-10 rounded-full bg-blue-500 opacity-60"></span>
@@ -336,6 +374,18 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                 <span>{rental.license_plate}</span>
               </div>
             </div>
+
+            {/* Recenter Button */}
+            {(cameraOffset.x !== 0 || cameraOffset.y !== 0) && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setCameraOffset({ x: 0, y: 0 }); }}
+                className="absolute bottom-6 right-6 px-4 py-2 bg-white/95 backdrop-blur shadow-lg border border-slate-200/60 rounded-full text-slate-700 font-semibold text-sm flex items-center gap-2 hover:bg-slate-50 transition-colors z-30 animate-in slide-in-from-bottom-5"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Centrar Vehículo
+              </button>
+            )}
 
             {/* Floating Map Zoom & Recenter Controls */}
             <div className="absolute top-4 right-4 z-30 flex flex-col gap-1.5 shadow-md">

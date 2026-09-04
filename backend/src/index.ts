@@ -14,7 +14,8 @@ import rentalRoutes from './routes/rentalRoutes';
 import clientRoutes from './routes/clientRoutes';
 import vehicleRoutes from './routes/vehicleRoutes';
 import securityRoutes from './routes/securityRoutes';
-import systemRoutes from './routes/systemRoutes';
+import systemRoutes, { getSystemHealth } from './routes/systemRoutes';
+import tripRoutes from './routes/tripRoutes';
 import { processTelemetryUpdate } from './services/telemetryService';
 import { TelemetryPayload } from './types/telemetry';
 import {
@@ -55,10 +56,16 @@ app.use('/api/clients', clientRoutes);
 app.use('/api/vehicles', vehicleRoutes);
 app.use('/api/security', securityRoutes);
 app.use('/api/system', systemRoutes);
+app.use('/api/trips', tripRoutes);
 
 // Real-Time WebSocket Telemetry Gateway
 io.on('connection', (socket: Socket): void => {
   console.log(`[Socket.io] Client connected: ${socket.id}`);
+
+  // Send initial health snapshot immediately to newly connected client
+  getSystemHealth().then((health) => {
+    socket.emit('services_status_update', health);
+  }).catch(() => {});
 
   // Listen for vehicle telemetry packets
   socket.on('telemetry_update', (data: TelemetryPayload): void => {
@@ -75,6 +82,16 @@ io.on('connection', (socket: Socket): void => {
     console.log(`[Socket.io] Client disconnected: ${socket.id} (${reason})`);
   });
 });
+
+// Periodic system service health broadcast via WebSocket (every 2 seconds)
+setInterval(async () => {
+  try {
+    const health = await getSystemHealth();
+    io.emit('services_status_update', health);
+  } catch {
+    // Suppress background health check errors
+  }
+}, 2000);
 
 const PORT: number = Number(process.env.PORT) || 4000;
 

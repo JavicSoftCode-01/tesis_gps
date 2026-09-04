@@ -93,10 +93,14 @@ export const getClientAuditByNationalId = async (req: Request, res: Response): P
         rentals: {
           include: {
             vehicle: true,
-            telemetries: {
-              take: 50,
-              orderBy: { timestamp: 'desc' },
-            },
+            trips: {
+              include: {
+                telemetries: {
+                  take: 50,
+                  orderBy: { timestamp: 'desc' },
+                },
+              }
+            }
           },
           orderBy: { start_time: 'desc' },
         },
@@ -121,12 +125,13 @@ export const getClientAuditByNationalId = async (req: Request, res: Response): P
     }
 
     // Compute aggregated metrics for each completed trip
-    const trips = completedRentals.map((r) => {
-        const speeds = r.telemetries.map((t) => t.speed);
+    const trips = completedRentals.map((r: any) => {
+        const allTelemetries = r.trips.flatMap((trip: any) => trip.telemetries);
+        const speeds = allTelemetries.map((t: any) => t.speed);
         const maxSpeed = speeds.length > 0 ? Math.max(...speeds) : 0;
-        const avgSpeed = speeds.length > 0 ? Number((speeds.reduce((a, b) => a + b, 0) / speeds.length).toFixed(1)) : 0;
-        const hardBraking = r.telemetries.filter((t) => t.acceleration < -3.0).length;
-        const suddenAccel = r.telemetries.filter((t) => t.acceleration > 3.0).length;
+        const avgSpeed = speeds.length > 0 ? Number((speeds.reduce((a: number, b: number) => a + b, 0) / speeds.length).toFixed(1)) : 0;
+        const hardBraking = allTelemetries.filter((t: any) => t.acceleration < -3.0).length;
+        const suddenAccel = allTelemetries.filter((t: any) => t.acceleration > 3.0).length;
 
         const cluster = r.risk_score;
         const riskLevel = cluster === 1 ? 'Riesgo Alto' : cluster === 0 ? 'Riesgo Medio' : 'Riesgo Bajo';

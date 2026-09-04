@@ -69,19 +69,23 @@ export const DashboardPage: React.FC = () => {
       const activeRentalIds = activeRentalsData.map((r) => r.id);
       telemetrySimulationManager.cleanOrphanedSimulations(activeRentalIds);
       activeRentalsData.forEach((r) => {
-        telemetrySimulationManager.getState(r.id, r.telemetries?.[0]?.latitude, r.telemetries?.[0]?.longitude);
+        const lastTelemetry = r.trips?.[0]?.telemetries?.[0];
+        telemetrySimulationManager.getState(r.id, lastTelemetry?.latitude, lastTelemetry?.longitude);
       });
 
       // Map Active Rentals
-      const mappedRentals: ActiveRentalItem[] = activeRentalsData.map((r) => ({
-        id: r.id,
-        driver_name: r.client ? `${r.client.first_name} ${r.client.last_name}` : 'Conductor Asignado',
-        license_plate: r.vehicle ? r.vehicle.license_plate : 'N/A',
-        vehicle_name: r.vehicle ? `${r.vehicle.brand} ${r.vehicle.model}` : 'Vehículo',
-        start_time: new Date(r.start_time),
-        initial_lat: r.telemetries?.[0]?.latitude || -2.149,
-        initial_lng: r.telemetries?.[0]?.longitude || -79.593,
-      }));
+      const mappedRentals = activeRentalsData.map((r) => {
+        const lastTelemetry = r.trips?.[0]?.telemetries?.[0];
+        return {
+          id: r.id,
+          driver_name: r.client ? `${r.client.first_name} ${r.client.last_name}` : 'Desconocido',
+          license_plate: r.vehicle ? r.vehicle.license_plate : 'N/A',
+          vehicle_name: r.vehicle ? `${r.vehicle.brand} ${r.vehicle.model}` : 'Vehículo',
+          start_time: new Date(r.start_time),
+          initial_lat: lastTelemetry?.latitude || -2.149,
+          initial_lng: lastTelemetry?.longitude || -79.593,
+        };
+      });
       setRentals(mappedRentals);
 
       // Map Drivers for NewRentalModal

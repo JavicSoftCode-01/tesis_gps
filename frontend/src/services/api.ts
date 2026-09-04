@@ -53,13 +53,12 @@ export interface Rental {
   risk_score?: number | null;
   client?: Client;
   vehicle?: Vehicle;
-  telemetries?: Array<{
+  trips?: Array<{
     id: string;
-    latitude: number;
-    longitude: number;
-    speed: number;
-    acceleration: number;
-    timestamp: string;
+    telemetries: Array<{
+      latitude: number;
+      longitude: number;
+    }>;
   }>;
 }
 
@@ -70,7 +69,9 @@ export interface ServicesStatus {
 }
 
 export const fetchServicesStatusApi = async (): Promise<ServicesStatus> => {
-  const { data } = await apiClient.get<{ success: boolean; services: ServicesStatus }>('/system/services-status');
+  const { data } = await apiClient.get<{ success: boolean; services: ServicesStatus }>(
+    `/system/services-status?_t=${Date.now()}`
+  );
   return data.services;
 };
 
