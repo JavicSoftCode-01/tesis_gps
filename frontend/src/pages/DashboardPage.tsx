@@ -25,6 +25,7 @@ import {
   fetchClientsApi,
   fetchVehiclesApi,
 } from '../services/api';
+import { telemetrySimulationManager } from '../services/telemetrySimulationManager';
 import { useToast } from '../context/ToastContext';
 import { useServices } from '../context/ServicesContext';
 
@@ -63,6 +64,13 @@ export const DashboardPage: React.FC = () => {
         fetchClientsApi(),
         fetchVehiclesApi(),
       ]);
+
+      // Clean any orphaned simulation state in localStorage and hydrate active rentals
+      const activeRentalIds = activeRentalsData.map((r) => r.id);
+      telemetrySimulationManager.cleanOrphanedSimulations(activeRentalIds);
+      activeRentalsData.forEach((r) => {
+        telemetrySimulationManager.getState(r.id, r.telemetries?.[0]?.latitude, r.telemetries?.[0]?.longitude);
+      });
 
       // Map Active Rentals
       const mappedRentals: ActiveRentalItem[] = activeRentalsData.map((r) => ({

@@ -20,11 +20,12 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { socket, TelemetryPayload } from '../services/socketService';
+import { MILAGRO_REAL_ROUTE } from '../services/telemetrySimulationManager';
 
-// Coordinates for Milagro, Guayas, Ecuador
+// Coordinates for Milagro, Guayas, Ecuador (Starting on Av. Mariscal Sucre)
 const MILAGRO_CENTER = {
-  lat: -2.149,
-  lng: -79.593,
+  lat: MILAGRO_REAL_ROUTE[0].lat,
+  lng: MILAGRO_REAL_ROUTE[0].lng,
 };
 
 interface VehicleRentalPreset {
@@ -104,16 +105,48 @@ export const SimulatorPage: React.FC = () => {
     }
   }, [logs]);
 
-  // Telemetry emission logic
+  const waypointIndexRef = useRef<number>(0);
+  const segmentProgressRef = useRef<number>(0);
+
+  // Telemetry emission logic strictly following Milagro streets
   const emitTelemetry = useCallback(
     (override?: { speed?: number; acceleration?: number }) => {
       const curSpeed = override?.speed !== undefined ? override.speed : speedRef.current;
       const curAccel = override?.acceleration !== undefined ? override.acceleration : accelerationRef.current;
 
-      // Displacement formula scaled for realistic vehicle velocity
-      const speedFactor = (curSpeed / 40) * 0.00018;
-      const nextLat = Number((locationRef.current.lat + (speedFactor > 0 ? speedFactor * 0.8 : 0)).toFixed(6));
-      const nextLng = Number((locationRef.current.lng + (speedFactor > 0 ? speedFactor * 0.6 : 0)).toFixed(6));
+      let nextLat = locationRef.current.lat;
+      let nextLng = locationRef.current.lng;
+
+      if (curSpeed > 0) {
+        const metersCovered = (curSpeed * (1000 / 3600)) * 2.0;
+        const numWaypoints = MILAGRO_REAL_ROUTE.length;
+        const currIdx = waypointIndexRef.current % numWaypoints;
+        const nextIdx = (currIdx + 1) % numWaypoints;
+
+        const pA = MILAGRO_REAL_ROUTE[currIdx];
+        const pB = MILAGRO_REAL_ROUTE[nextIdx];
+
+        const latDiffMeters = (pB.lat - pA.lat) * 111320;
+        const lngDiffMeters = (pB.lng - pA.lng) * 111320 * Math.cos((pA.lat * Math.PI) / 180);
+        const segmentLengthMeters = Math.sqrt(latDiffMeters * latDiffMeters + lngDiffMeters * lngDiffMeters);
+
+        if (segmentLengthMeters >= 1) {
+          const progressIncrement = metersCovered / segmentLengthMeters;
+          const newProgress = segmentProgressRef.current + progressIncrement;
+          if (newProgress >= 1.0) {
+            waypointIndexRef.current = nextIdx;
+            segmentProgressRef.current = Math.min(0.99, newProgress - 1.0);
+            const nA = MILAGRO_REAL_ROUTE[nextIdx];
+            const nB = MILAGRO_REAL_ROUTE[(nextIdx + 1) % numWaypoints];
+            nextLat = Number((nA.lat + (nB.lat - nA.lat) * segmentProgressRef.current).toFixed(6));
+            nextLng = Number((nA.lng + (nB.lng - nA.lng) * segmentProgressRef.current).toFixed(6));
+          } else {
+            segmentProgressRef.current = newProgress;
+            nextLat = Number((pA.lat + (pB.lat - pA.lat) * newProgress).toFixed(6));
+            nextLng = Number((pA.lng + (pB.lng - pA.lng) * newProgress).toFixed(6));
+          }
+        }
+      }
 
       const payload: TelemetryPayload = {
         rental_id: customRentalId,
@@ -228,9 +261,9 @@ export const SimulatorPage: React.FC = () => {
   const pixelOffsetX = (exactTileX - centerTileX) * 256;
   const pixelOffsetY = (exactTileY - centerTileY) * 256;
 
-  // 3x3 Tile Matrix around vehicle location
-  const tileGrid = [-1, 0, 1].flatMap((dx) =>
-    [-1, 0, 1].map((dy) => ({
+  // 5x5 Tile Matrix around vehicle location for complete viewport coverage
+  const tileGrid = [-2, -1, 0, 1, 2].flatMap((dx) =>
+    [-2, -1, 0, 1, 2].map((dy) => ({
       x: centerTileX + dx,
       y: centerTileY + dy,
       dx,

@@ -56,6 +56,9 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
     max_speed: number;
   } | null>(null);
 
+  const [destinationMarker, setDestinationMarker] = useState<{lat: number, lng: number} | null>(null);
+  const [osrmRoute, setOsrmRoute] = useState<[number, number][] | null>(null);
+
   // Subscribe to background telemetry manager so updates flow even when modal was closed/reopened
   useEffect(() => {
     const unsubscribe = telemetrySimulationManager.subscribe(rental.id, (updated) => {
@@ -153,14 +156,59 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
   const pixelOffsetX = (exactTileX - centerTileX) * 256;
   const pixelOffsetY = (exactTileY - centerTileY) * 256;
 
-  const tileGrid = [-1, 0, 1].flatMap((dx) =>
-    [-1, 0, 1].map((dy) => ({
+  const tileGrid = [-2, -1, 0, 1, 2].flatMap((dx) =>
+    [-2, -1, 0, 1, 2].map((dy) => ({
       x: centerTileX + dx,
       y: centerTileY + dy,
       dx,
       dy,
     }))
   );
+
+  const getPixelOffset = (lat: number, lng: number) => {
+    const latRadTarget = (lat * Math.PI) / 180;
+    const exactTargetTileX = ((lng + 180) / 360) * nTiles;
+    const exactTargetTileY = ((1 - Math.log(Math.tan(latRadTarget) + 1 / Math.cos(latRadTarget)) / Math.PI) / 2) * nTiles;
+    
+    return {
+      dx: (exactTargetTileX - exactTileX) * 256,
+      dy: (exactTargetTileY - exactTileY) * 256,
+    };
+  };
+
+  const handleMapClick = async (e: React.MouseEvent<HTMLDivElement>) => {
+    // 1. Calculate clicked lat/lng
+    const rect = e.currentTarget.getBoundingClientRect();
+    const centerX = rect.width / 2;
+    const centerY = rect.height / 2;
+    const pixelDx = e.clientX - rect.left - centerX;
+    const pixelDy = e.clientY - rect.top - centerY;
+
+    const targetTileX = exactTileX + pixelDx / 256;
+    const targetTileY = exactTileY + pixelDy / 256;
+
+    const targetLng = (targetTileX / nTiles) * 360 - 180;
+    const n = Math.PI - 2 * Math.PI * targetTileY / nTiles;
+    const targetLat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+
+    const dest = { lat: targetLat, lng: targetLng };
+    setDestinationMarker(dest);
+
+    // 2. Fetch OSRM Route
+    try {
+      const url = `https://router.project-osrm.org/route/v1/driving/${currentLocation.lng},${currentLocation.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (data.code === 'Ok' && data.routes.length > 0) {
+        const coords = data.routes[0].geometry.coordinates as [number, number][]; // [lng, lat]
+        const waypoints = coords.map(c => ({ lat: c[1], lng: c[0], streetName: 'Ruta OSRM' }));
+        telemetrySimulationManager.setRoute(rental.id, waypoints);
+        setOsrmRoute(coords.map(c => [c[1], c[0]]));
+      }
+    } catch (err) {
+      console.error("OSRM Routing failed", err);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 animate-in fade-in duration-150">
@@ -207,7 +255,10 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
         {/* Modal Body: 2 Columns */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
           {/* Left Column: Real-Time OpenStreetMap Canvas (7 cols) */}
-          <div className="lg:col-span-7 relative bg-slate-100 border-r border-slate-100 overflow-hidden select-none">
+          <div 
+            className="lg:col-span-7 relative bg-[#f2efe9] border-r border-slate-200/70 overflow-hidden select-none cursor-crosshair"
+            onClick={handleMapClick}
+          >
             {/* Map Tiles Layer */}
             <div className="absolute inset-0 pointer-events-none">
               <div
@@ -232,6 +283,41 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                 ))}
               </div>
             </div>
+
+            {/* OSRM Route Polyline Layer */}
+            {osrmRoute && (
+              <div className="absolute top-1/2 left-1/2 w-0 h-0 z-10 pointer-events-none">
+                <svg style={{ overflow: 'visible' }}>
+                  <polyline 
+                    points={osrmRoute.map(c => {
+                      const pt = getPixelOffset(c[0], c[1]);
+                      return `${pt.dx},${pt.dy}`;
+                    }).join(' ')}
+                    fill="none" 
+                    stroke="#3b82f6" 
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={{ filter: 'drop-shadow(0px 2px 4px rgba(59,130,246,0.6))' }}
+                  />
+                </svg>
+              </div>
+            )}
+
+            {/* Destination Marker */}
+            {destinationMarker && (
+              <div 
+                className="absolute z-10 pointer-events-none"
+                style={{
+                  left: `calc(50% + ${getPixelOffset(destinationMarker.lat, destinationMarker.lng).dx}px)`,
+                  top: `calc(50% + ${getPixelOffset(destinationMarker.lat, destinationMarker.lng).dy}px)`,
+                }}
+              >
+                <div className="absolute -translate-x-1/2 -translate-y-full text-rose-500 drop-shadow-md animate-in slide-in-from-bottom-2">
+                  <MapPin className="w-9 h-9 fill-rose-100 stroke-rose-600 stroke-[1.5]" />
+                </div>
+              </div>
+            )}
 
             {/* Vehicle Beacon & Pin at Center */}
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none flex flex-col items-center">
