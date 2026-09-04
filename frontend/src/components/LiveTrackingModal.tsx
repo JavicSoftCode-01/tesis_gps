@@ -17,6 +17,8 @@ import {
   Sliders,
   Car,
   Navigation,
+  Building2,
+  Trash2,
 } from 'lucide-react';
 import { completeRentalApi } from '../services/api';
 import {
@@ -113,6 +115,13 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
   // Speed adjustments
   const handleStepSpeed = (delta: number) => {
     telemetrySimulationManager.adjustSpeed(rental.id, delta);
+  };
+
+  // Clear current route and destination marker
+  const handleClearRoute = () => {
+    telemetrySimulationManager.resetDestination(rental.id);
+    setDestinationMarker(null);
+    setOsrmRoute(null);
   };
 
   // Critical Event: Sudden Acceleration (100 km/h)
@@ -470,6 +479,28 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
               </div>
             )}
 
+            {/* Fixed Central Base / Garage Marker (UNEMI Headquarters) */}
+            <div 
+              className="absolute z-10 pointer-events-none flex flex-col items-center"
+              style={{
+                left: `calc(50% + ${getPixelOffset(UNEMI_LOCATION.lat, UNEMI_LOCATION.lng).dx}px)`,
+                top: `calc(50% + ${getPixelOffset(UNEMI_LOCATION.lat, UNEMI_LOCATION.lng).dy}px)`,
+                transform: 'translate(-50%, -50%)'
+              }}
+            >
+              <div className="relative flex items-center justify-center">
+                <div className="w-11 h-11 rounded-2xl bg-blue-700 text-white flex items-center justify-center shadow-lg shadow-blue-700/30 border-2 border-white">
+                  <Building2 className="w-6 h-6 stroke-[2.2]" />
+                </div>
+              </div>
+
+              {/* Base Floating Tag */}
+              <div className="mt-1 px-2.5 py-0.5 rounded-md bg-slate-900/90 backdrop-blur-xs text-white text-[0.7rem] font-bold shadow-md whitespace-nowrap flex items-center gap-1.5 border border-slate-700/60">
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
+                <span>Base UNEMI • Patio Garaje</span>
+              </div>
+            </div>
+
             {/* Vehicle Beacon & Pin at Center */}
             <div 
               className="absolute z-20 pointer-events-none flex flex-col items-center"
@@ -495,8 +526,26 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
               </div>
             </div>
 
-            {/* Floating Permanent Navigation Controls (Recenter / Fit Route) */}
+            {/* Floating Permanent Navigation Controls (Recenter / Fit Route / Clear Route) */}
             <div className="absolute bottom-4 right-4 flex items-center gap-2 z-30">
+              {destinationMarker && !isSimulating && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onMouseMove={(e) => e.stopPropagation()}
+                  onMouseUp={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleClearRoute();
+                  }}
+                  className="px-3.5 py-2 bg-white/95 backdrop-blur shadow-md hover:shadow-lg border border-rose-200/90 rounded-xl text-rose-600 font-bold text-xs flex items-center gap-1.5 hover:bg-rose-50 transition-all cursor-pointer shadow-rose-500/10 active:scale-95"
+                  title="Limpiar ruta trazada y destino marcado"
+                >
+                  <Trash2 className="w-3.5 h-3.5 stroke-[2.5]" />
+                  Limpiar Ruta
+                </button>
+              )}
+
               {destinationMarker && (
                 <button
                   type="button"

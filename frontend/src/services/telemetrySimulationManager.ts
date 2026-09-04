@@ -288,21 +288,82 @@ class TelemetrySimulationManager {
   }
 
   /**
+   * Registers a trip in the backend database if one doesn't exist
+   */
+  public async ensureTrip(rentalId: string): Promise<string | undefined> {
+    const state = this.states.get(rentalId);
+    if (!state) return undefined;
+    if (state.tripId) return state.tripId;
+
+    try {
+      const url = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
+      const destLat = state.route && state.route.length > 0 ? state.route[state.route.length - 1].lat : state.currentLocation.lat;
+      const destLng = state.route && state.route.length > 0 ? state.route[state.route.length - 1].lng : state.currentLocation.lng;
+
+      const res = await fetch(`${url}/trips`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rental_id: rentalId,
+          origin_lat: state.currentLocation.lat,
+          origin_lng: state.currentLocation.lng,
+          dest_lat: destLat,
+          dest_lng: destLng,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.trip) {
+        state.tripId = data.trip.id;
+        this.saveToStorage(rentalId, state);
+        return data.trip.id;
+      }
+    } catch (err) {
+      console.error('[ensureTrip] Failed to ensure trip in backend', err);
+    }
+    return undefined;
+  }
+
+  /**
+   * Marks trip as COMPLETED in backend database upon arrival at destination
+   */
+  public async completeTripInBackend(rentalId: string, tripId?: string): Promise<void> {
+    const state = this.states.get(rentalId);
+    const targetTripId = tripId || state?.tripId;
+    if (!targetTripId) return;
+
+    try {
+      const url = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
+      await fetch(`${url}/trips/${targetTripId}/complete`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+      });
+    } catch (err) {
+      console.error('[completeTripInBackend] Error completing trip in database:', err);
+    }
+  }
+
+  /**
    * Moves vehicle strictly along street waypoints based on current speed
    */
   private calculateNextStreetPosition(state: RentalSimulationState, speedKmh: number, deltaSec: number): void {
-    if (speedKmh <= 0 && state.speed <= 0) return;
-
     const activeRoute = state.route && state.route.length > 1 ? state.route : MILAGRO_REAL_ROUTE;
-    
     const numWaypoints = activeRoute.length;
+    const isCustomRoute = Boolean(state.route && state.route.length > 1);
+
     let currIdx = state.waypointIndex % numWaypoints;
     let nextIdx = (currIdx + 1) % numWaypoints;
 
-    // Stop at destination if it is a custom route (not a loop)
-    const isCustomRoute = state.route && state.route.length > 1;
-    if (isCustomRoute && currIdx === numWaypoints - 1) {
-      // Reached destination
+    // 1. If already at final destination or marked reached, finalize cleanly
+    if (isCustomRoute && (currIdx >= numWaypoints - 1 || state.isDestinationReached)) {
+      state.currentLocation = { lat: activeRoute[numWaypoints - 1].lat, lng: activeRoute[numWaypoints - 1].lng };
+      state.waypointIndex = numWaypoints - 1;
+      state.segmentProgress = 0;
+      state.speed = 0;
+      state.acceleration = 0;
+      state.isDestinationReached = true;
+      state.remainingDistance = 0;
+      this.completeTripInBackend(state.rentalId, state.tripId);
+      this.pauseTransmission(state.rentalId);
       return;
     }
 
@@ -314,38 +375,69 @@ class TelemetrySimulationManager {
     const lngDiffMeters = (pB.lng - pA.lng) * 111320 * Math.cos((pA.lat * Math.PI) / 180);
     const segmentLengthMeters = Math.sqrt(latDiffMeters * latDiffMeters + lngDiffMeters * lngDiffMeters);
 
-    // Calculate remaining distance to destination and dynamically decelerate
+    // 2. Calculate remaining distance to destination for custom routes
     if (isCustomRoute) {
-      let remainingDistance = segmentLengthMeters * (1.0 - state.segmentProgress);
+      let remainingDist = segmentLengthMeters * Math.max(0, 1.0 - state.segmentProgress);
       for (let i = currIdx + 1; i < numWaypoints - 1; i++) {
         const p1 = activeRoute[i];
         const p2 = activeRoute[i + 1];
         const dLat = (p2.lat - p1.lat) * 111320;
         const dLng = (p2.lng - p1.lng) * 111320 * Math.cos((p1.lat * Math.PI) / 180);
-        remainingDistance += Math.sqrt(dLat * dLat + dLng * dLng);
+        remainingDist += Math.sqrt(dLat * dLat + dLng * dLng);
       }
-      state.remainingDistance = remainingDistance;
-      
-      // Decelerate smoothly when less than 150 meters away
-      if (remainingDistance < 150 && state.speed > 0) {
-        const currentSpeedMs = state.speed * (1000 / 3600);
-        // Desired stopping distance is remainingDistance. a = v^2 / (2 * s)
-        let decelMs2 = (currentSpeedMs * currentSpeedMs) / (2 * Math.max(1, remainingDistance));
-        
-        // Apply reasonable bounds for braking
-        decelMs2 = Math.min(Math.max(decelMs2, 0.5), 3.0); 
+      state.remainingDistance = Math.round(remainingDist);
 
-        let newSpeedMs = currentSpeedMs - (decelMs2 * deltaSec);
-        if (remainingDistance < 2 || newSpeedMs < 0.5) newSpeedMs = 0;
+      // Check if we are already within 6 meters of the destination pin: SNAP AND FINISH!
+      if (remainingDist <= 6) {
+        state.currentLocation = { lat: activeRoute[numWaypoints - 1].lat, lng: activeRoute[numWaypoints - 1].lng };
+        state.waypointIndex = numWaypoints - 1;
+        state.segmentProgress = 0;
+        state.speed = 0;
+        state.acceleration = 0;
+        state.isDestinationReached = true;
+        state.remainingDistance = 0;
+        this.completeTripInBackend(state.rentalId, state.tripId);
+        this.pauseTransmission(state.rentalId);
+        return;
+      }
+
+      // Smooth deceleration curve approaching destination (< 160 meters)
+      if (remainingDist < 160) {
+        // Target speed drops smoothly but maintains at least 8 km/h approach speed so it NEVER stalls early
+        const targetSpeedKmh = Math.max(8, Math.round(Math.sqrt(2 * 1.5 * remainingDist) * 3.6));
         
-        state.speed = Math.round(newSpeedMs * (3600 / 1000));
-        state.acceleration = Number((-decelMs2).toFixed(1));
-        speedKmh = state.speed;
+        let newSpeed = state.speed;
+        if (newSpeed > targetSpeedKmh) {
+          const dropKmh = Math.round(2.0 * deltaSec * 3.6); // smooth ~14 km/h reduction every 2s
+          newSpeed = Math.max(targetSpeedKmh, newSpeed - dropKmh);
+          state.acceleration = -2.0;
+        } else if (newSpeed < 8) {
+          newSpeed = 8;
+          state.acceleration = 0.5;
+        }
+        state.speed = newSpeed;
+        speedKmh = newSpeed;
       }
     }
 
+    if (speedKmh <= 0 && state.speed <= 0) return;
+
     // Distance covered in meters: (speed in km/h * 1000 / 3600) * deltaSec
     const metersCovered = (speedKmh * (1000 / 3600)) * deltaSec;
+
+    // If custom route and meters covered will overshoot remaining distance, complete destination!
+    if (isCustomRoute && state.remainingDistance !== undefined && metersCovered >= state.remainingDistance) {
+      state.currentLocation = { lat: activeRoute[numWaypoints - 1].lat, lng: activeRoute[numWaypoints - 1].lng };
+      state.waypointIndex = numWaypoints - 1;
+      state.segmentProgress = 0;
+      state.speed = 0;
+      state.acceleration = 0;
+      state.isDestinationReached = true;
+      state.remainingDistance = 0;
+      this.completeTripInBackend(state.rentalId, state.tripId);
+      this.pauseTransmission(state.rentalId);
+      return;
+    }
 
     if (segmentLengthMeters < 1) {
       state.waypointIndex = nextIdx;
@@ -356,34 +448,48 @@ class TelemetrySimulationManager {
     let progressIncrement = metersCovered / segmentLengthMeters;
     let newProgress = state.segmentProgress + progressIncrement;
 
-    // Force destination arrival if we completely stopped on the final stretch
-    if (isCustomRoute && speedKmh === 0 && currIdx === numWaypoints - 2) {
-      newProgress = 1.0;
-    }
-
     if (newProgress >= 1.0) {
-      // Advanced past the intersection, advance waypoint
-      state.waypointIndex = nextIdx;
-      state.segmentProgress = Math.min(0.99, newProgress - 1.0);
-      
-      if (isCustomRoute && nextIdx === numWaypoints - 1) {
-         // Auto-stop simulation and speed if reached final destination
-         state.currentLocation = { lat: activeRoute[nextIdx].lat, lng: activeRoute[nextIdx].lng };
-         state.segmentProgress = 0;
-         state.speed = 0;
-         state.acceleration = 0;
-         state.isDestinationReached = true;
-         state.remainingDistance = 0;
-         this.pauseTransmission(state.rentalId);
-         return;
+      // Advanced past the current waypoint
+      let remainingProgressMeters = (newProgress - 1.0) * segmentLengthMeters;
+      let walkIdx = nextIdx;
+
+      while (walkIdx < numWaypoints - 1) {
+        const segA = activeRoute[walkIdx];
+        const segB = activeRoute[(walkIdx + 1) % numWaypoints];
+        const dLat = (segB.lat - segA.lat) * 111320;
+        const dLng = (segB.lng - segA.lng) * 111320 * Math.cos((segA.lat * Math.PI) / 180);
+        const nextSegLen = Math.sqrt(dLat * dLat + dLng * dLng);
+
+        if (nextSegLen > 0 && remainingProgressMeters < nextSegLen) {
+          state.waypointIndex = walkIdx;
+          state.segmentProgress = Math.min(0.99, remainingProgressMeters / nextSegLen);
+          const interpLat = Number((segA.lat + (segB.lat - segA.lat) * state.segmentProgress).toFixed(6));
+          const interpLng = Number((segA.lng + (segB.lng - segA.lng) * state.segmentProgress).toFixed(6));
+          state.currentLocation = { lat: interpLat, lng: interpLng };
+          return;
+        }
+
+        remainingProgressMeters -= nextSegLen;
+        walkIdx++;
       }
-      
-      const nextA = activeRoute[nextIdx];
-      const nextB = activeRoute[(nextIdx + 1) % numWaypoints];
-      state.currentLocation = {
-        lat: Number((nextA.lat + (nextB.lat - nextA.lat) * state.segmentProgress).toFixed(6)),
-        lng: Number((nextA.lng + (nextB.lng - nextA.lng) * state.segmentProgress).toFixed(6)),
-      };
+
+      // If we reached or exceeded the last segment on a custom route:
+      if (isCustomRoute && walkIdx >= numWaypoints - 1) {
+        state.currentLocation = { lat: activeRoute[numWaypoints - 1].lat, lng: activeRoute[numWaypoints - 1].lng };
+        state.waypointIndex = numWaypoints - 1;
+        state.segmentProgress = 0;
+        state.speed = 0;
+        state.acceleration = 0;
+        state.isDestinationReached = true;
+        state.remainingDistance = 0;
+        this.completeTripInBackend(state.rentalId, state.tripId);
+        this.pauseTransmission(state.rentalId);
+        return;
+      }
+
+      state.waypointIndex = walkIdx % numWaypoints;
+      state.segmentProgress = 0;
+      state.currentLocation = { lat: activeRoute[state.waypointIndex].lat, lng: activeRoute[state.waypointIndex].lng };
     } else {
       state.segmentProgress = newProgress;
       state.currentLocation = {
@@ -412,7 +518,7 @@ class TelemetrySimulationManager {
     } else if (curSpeed === 0 && Math.abs(curAccel) < 0.6) {
       curAccel = 0.0;
     }
-    state.acceleration = curAccel;
+    state.acceleration = Number(curAccel.toFixed(1));
 
     // Advance position strictly along Milagro street route (2 second interval)
     this.calculateNextStreetPosition(state, curSpeed, 2.0);
@@ -462,6 +568,25 @@ class TelemetrySimulationManager {
     }
 
     state.isSimulating = true;
+    if (state.isDestinationReached) {
+      state.isDestinationReached = false;
+    }
+
+    if (!state.tripId) {
+      this.ensureTrip(rentalId);
+    }
+
+    // Give an initial driving speed if starting from complete stop
+    if (state.speed === 0) {
+      const isCustomRoute = Boolean(state.route && state.route.length > 1);
+      if (isCustomRoute && state.remainingDistance !== undefined && state.remainingDistance < 60) {
+        state.speed = 10;
+      } else {
+        state.speed = 20;
+      }
+      state.acceleration = 1.2;
+    }
+
     this.notify(rentalId);
 
     // Send immediate packet upon starting
