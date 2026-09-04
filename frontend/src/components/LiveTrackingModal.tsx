@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Radio,
   Play,
   Pause,
   AlertOctagon,
-  Flame,
+  AlertTriangle,
   Gauge,
   MapPin,
   CheckCircle2,
@@ -16,11 +16,13 @@ import {
   RotateCcw,
   Sliders,
   Car,
+  Navigation,
 } from 'lucide-react';
 import { completeRentalApi } from '../services/api';
 import {
   telemetrySimulationManager,
   RentalSimulationState,
+  UNEMI_LOCATION,
 } from '../services/telemetrySimulationManager';
 
 export interface ActiveRentalItem {
@@ -44,9 +46,13 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
   onClose,
   onRentalCompleted,
 }) => {
-  // Read existing background simulation state or initialize from rental coordinates
+  // Read existing background simulation state or initialize from UNEMI coordinates
   const [simState, setSimState] = useState<RentalSimulationState>(() =>
-    telemetrySimulationManager.getState(rental.id, rental.initial_lat, rental.initial_lng)
+    telemetrySimulationManager.getState(
+      rental.id,
+      rental.initial_lat || UNEMI_LOCATION.lat,
+      rental.initial_lng || UNEMI_LOCATION.lng
+    )
   );
   const [isCompleting, setIsCompleting] = useState<boolean>(false);
   const [mapZoom, setMapZoom] = useState<number>(16);
@@ -56,29 +62,51 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
     max_speed: number;
   } | null>(null);
 
-  const [destinationMarker, setDestinationMarker] = useState<{lat: number, lng: number} | null>(null);
-  const [osrmRoute, setOsrmRoute] = useState<[number, number][] | null>(null);
-
-  // Map panning states
-  const [cameraOffset, setCameraOffset] = useState({ x: 0, y: 0 });
-  const [isDragging, setIsDragging] = useState(false);
-  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-  const [hasDragged, setHasDragged] = useState(false);
+  const [destinationMarker, setDestinationMarker] = useState<{ lat: number; lng: number } | null>(() => {
+    const r = simState.route;
+    if (r && r.length > 1) {
+      return { lat: r[r.length - 1].lat, lng: r[r.length - 1].lng };
+    }
+    return null;
+  });
+  const [osrmRoute, setOsrmRoute] = useState<[number, number][] | null>(() => {
+    const r = simState.route;
+    if (r && r.length > 1) {
+      return r.map((pt) => [pt.lat, pt.lng]);
+    }
+    return null;
+  });
 
   // Subscribe to background telemetry manager so updates flow even when modal was closed/reopened
   useEffect(() => {
     const unsubscribe = telemetrySimulationManager.subscribe(rental.id, (updated) => {
       setSimState(updated);
+      if (updated.route && updated.route.length > 1) {
+        setOsrmRoute(updated.route.map((pt) => [pt.lat, pt.lng]));
+        setDestinationMarker({
+          lat: updated.route[updated.route.length - 1].lat,
+          lng: updated.route[updated.route.length - 1].lng,
+        });
+      } else if (!updated.route) {
+        setOsrmRoute(null);
+        setDestinationMarker(null);
+      }
     });
     return () => {
       unsubscribe();
     };
   }, [rental.id]);
 
-  const { isSimulating, speed, acceleration, currentLocation, packetsCount, isWarning } = simState;
+  const { isSimulating, speed, acceleration, currentLocation, packetsCount, isWarning, isDestinationReached, remainingDistance } = simState;
 
   // Toggle transmission (background persists when closing modal)
   const handleToggleSimulation = () => {
+    if (isDestinationReached) {
+      telemetrySimulationManager.resetDestination(rental.id);
+      setDestinationMarker(null);
+      setOsrmRoute(null);
+      return;
+    }
     telemetrySimulationManager.toggleTransmission(rental.id);
   };
 
@@ -97,9 +125,44 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
     telemetrySimulationManager.triggerHardBraking(rental.id);
   };
 
-  // Recenter map
-  const handleRecenter = () => {
+  // Map geographic center state (true invariant coordinates initialized at UNEMI / current vehicle location)
+  const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number }>(() => ({
+    lat: simState.currentLocation?.lat || rental.initial_lat || UNEMI_LOCATION.lat,
+    lng: simState.currentLocation?.lng || rental.initial_lng || UNEMI_LOCATION.lng,
+  }));
+  const [followVehicle, setFollowVehicle] = useState<boolean>(true);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const dragStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const hasDraggedRef = useRef<boolean>(false);
+
+  // Keep camera locked on vehicle if user hasn't panned or placed a custom view
+  useEffect(() => {
+    if (followVehicle && currentLocation) {
+      setMapCenter(currentLocation);
+    }
+  }, [currentLocation, followVehicle]);
+
+  // Recenter map on vehicle
+  const handleRecenter = (e?: React.MouseEvent) => {
+    if (e) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    setFollowVehicle(true);
+    setMapCenter(currentLocation);
     setMapZoom(16);
+  };
+
+  const handleZoomIn = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setMapZoom((prev) => Math.min(18, prev + 1));
+  };
+
+  const handleZoomOut = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setMapZoom((prev) => Math.max(12, prev - 1));
   };
 
   const handleCompleteRental = async () => {
@@ -150,51 +213,73 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
       ? 'text-amber-700 bg-amber-50 border-amber-200'
       : 'text-emerald-700 bg-emerald-50 border-emerald-200';
 
-  // OpenStreetMap Web Mercator tile calculations (Zero watermark, completely free)
+  // OpenStreetMap Web Mercator tile calculations based on invariant mapCenter
   const nTiles = Math.pow(2, mapZoom);
-  const latRad = (currentLocation.lat * Math.PI) / 180;
-  const exactTileX = ((currentLocation.lng + 180) / 360) * nTiles;
-  const exactTileY =
-    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * nTiles;
+  const centerLatRad = (mapCenter.lat * Math.PI) / 180;
+  const centerTileX = ((mapCenter.lng + 180) / 360) * nTiles;
+  const centerTileY =
+    ((1 - Math.log(Math.tan(centerLatRad) + 1 / Math.cos(centerLatRad)) / Math.PI) / 2) * nTiles;
 
-  const centerTileX = Math.floor(exactTileX);
-  const centerTileY = Math.floor(exactTileY);
-  const pixelOffsetX = (exactTileX - centerTileX) * 256 - cameraOffset.x;
-  const pixelOffsetY = (exactTileY - centerTileY) * 256 - cameraOffset.y;
+  const baseTileX = Math.floor(centerTileX);
+  const baseTileY = Math.floor(centerTileY);
+  const fracX = (centerTileX - baseTileX) * 256;
+  const fracY = (centerTileY - baseTileY) * 256;
 
-  const tileGrid = [-2, -1, 0, 1, 2].flatMap((dx) =>
-    [-2, -1, 0, 1, 2].map((dy) => ({
-      x: centerTileX + dx,
-      y: centerTileY + dy,
-      dx,
-      dy,
-    }))
-  );
+  // 7x7 Tile Matrix centered on mapCenter, so panning and zooming NEVER reveal empty edges
+  const tileGrid = [-3, -2, -1, 0, 1, 2, 3].flatMap((dx) =>
+    [-3, -2, -1, 0, 1, 2, 3].map((dy) => {
+      const rawX = baseTileX + dx;
+      const rawY = baseTileY + dy;
+      const x = ((rawX % nTiles) + nTiles) % nTiles;
+      const y = rawY;
+      return {
+        x,
+        y,
+        dx,
+        dy,
+        isValid: y >= 0 && y < nTiles,
+      };
+    })
+  ).filter((t) => t.isValid);
 
   const getPixelOffset = (lat: number, lng: number) => {
     const latRadTarget = (lat * Math.PI) / 180;
-    const exactTargetTileX = ((lng + 180) / 360) * nTiles;
-    const exactTargetTileY = ((1 - Math.log(Math.tan(latRadTarget) + 1 / Math.cos(latRadTarget)) / Math.PI) / 2) * nTiles;
-    
+    const targetTileX = ((lng + 180) / 360) * nTiles;
+    const targetTileY =
+      ((1 - Math.log(Math.tan(latRadTarget) + 1 / Math.cos(latRadTarget)) / Math.PI) / 2) * nTiles;
+
     return {
-      dx: (exactTargetTileX - exactTileX) * 256 + cameraOffset.x,
-      dy: (exactTargetTileY - exactTileY) * 256 + cameraOffset.y,
+      dx: (targetTileX - centerTileX) * 256,
+      dy: (targetTileY - centerTileY) * 256,
     };
   };
 
   const handleMapMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return; // Left click only
     setIsDragging(true);
-    setHasDragged(false);
-    setDragStart({ x: e.clientX, y: e.clientY });
+    hasDraggedRef.current = false;
+    dragStartRef.current = { x: e.clientX, y: e.clientY };
   };
 
   const handleMapMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!isDragging) return;
-    setHasDragged(true);
-    const dx = e.clientX - dragStart.x;
-    const dy = e.clientY - dragStart.y;
-    setCameraOffset(prev => ({ x: prev.x + dx, y: prev.y + dy }));
-    setDragStart({ x: e.clientX, y: e.clientY });
+    const dx = e.clientX - dragStartRef.current.x;
+    const dy = e.clientY - dragStartRef.current.y;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+      hasDraggedRef.current = true;
+      setFollowVehicle(false); // User intentionally moved camera
+    }
+
+    // Convert screen pixel delta to geographic coordinate shift
+    const newCenterTileX = centerTileX - dx / 256;
+    const newCenterTileY = centerTileY - dy / 256;
+
+    const newLng = (newCenterTileX / nTiles) * 360 - 180;
+    const n = Math.PI - (2 * Math.PI * newCenterTileY) / nTiles;
+    const newLat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+
+    setMapCenter({ lat: newLat, lng: newLng });
+    dragStartRef.current = { x: e.clientX, y: e.clientY };
   };
 
   const handleMapMouseUpOrLeave = () => {
@@ -202,24 +287,46 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
   };
 
   const handleMapClick = async (e: React.MouseEvent<HTMLDivElement>) => {
-    if (hasDragged) return; // Ignore click if user was panning
+    if (hasDraggedRef.current) return; // Ignore click if user was panning
 
-    // 1. Calculate clicked lat/lng
+    // Ignore clicks on interactive UI overlays inside the map
+    if ((e.target as HTMLElement).closest('button')) return;
+
+    // 1. Calculate clicked lat/lng from viewport center (which is mapCenter)
     const rect = e.currentTarget.getBoundingClientRect();
-    const centerX = rect.width / 2;
-    const centerY = rect.height / 2;
-    const pixelDx = e.clientX - rect.left - centerX;
-    const pixelDy = e.clientY - rect.top - centerY;
+    const pixelDx = e.clientX - (rect.left + rect.width / 2);
+    const pixelDy = e.clientY - (rect.top + rect.height / 2);
 
-    const targetTileX = exactTileX + (pixelDx - cameraOffset.x) / 256;
-    const targetTileY = exactTileY + (pixelDy - cameraOffset.y) / 256;
+    const targetTileX = centerTileX + pixelDx / 256;
+    const targetTileY = centerTileY + pixelDy / 256;
 
     const targetLng = (targetTileX / nTiles) * 360 - 180;
-    const n = Math.PI - 2 * Math.PI * targetTileY / nTiles;
+    const n = Math.PI - (2 * Math.PI * targetTileY) / nTiles;
     const targetLat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
 
     const dest = { lat: targetLat, lng: targetLng };
     setDestinationMarker(dest);
+    setFollowVehicle(false);
+
+    // Automatically frame view between vehicle and destination
+    const midLat = (currentLocation.lat + dest.lat) / 2;
+    const midLng = (currentLocation.lng + dest.lng) / 2;
+    setMapCenter({ lat: midLat, lng: midLng });
+
+    // Calculate comfortable zoom to fit the route
+    const maxDelta = Math.max(
+      Math.abs(currentLocation.lat - dest.lat),
+      Math.abs(currentLocation.lng - dest.lng)
+    );
+    if (maxDelta > 0.08) {
+      setMapZoom(13);
+    } else if (maxDelta > 0.04) {
+      setMapZoom(14);
+    } else if (maxDelta > 0.015) {
+      setMapZoom(15);
+    } else {
+      setMapZoom(16);
+    }
 
     // 2. Fetch OSRM Route
     try {
@@ -228,12 +335,12 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
       const data = await res.json();
       if (data.code === 'Ok' && data.routes.length > 0) {
         const coords = data.routes[0].geometry.coordinates as [number, number][]; // [lng, lat]
-        const waypoints = coords.map(c => ({ lat: c[1], lng: c[0], streetName: 'Ruta OSRM' }));
+        const waypoints = coords.map((c) => ({ lat: c[1], lng: c[0], streetName: 'Ruta OSRM' }));
         telemetrySimulationManager.setRoute(rental.id, waypoints);
-        setOsrmRoute(coords.map(c => [c[1], c[0]]));
+        setOsrmRoute(coords.map((c) => [c[1], c[0]]));
       }
     } catch (err) {
-      console.error("OSRM Routing failed", err);
+      console.error('OSRM Routing failed', err);
     }
   };
 
@@ -242,10 +349,23 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
       <div
         className={`w-full max-w-6xl h-[88vh] bg-white rounded-3xl border shadow-2xl flex flex-col overflow-hidden transition-all duration-300 ${
           isWarning
-            ? 'ring-4 ring-red-500 border-red-400 shadow-[0_0_35px_rgba(239,68,68,0.4)] animate-pulse'
+            ? 'ring-4 ring-red-500/90 border-red-500 shadow-[0_0_40px_rgba(239,68,68,0.35)]'
             : 'border-slate-200/90'
         }`}
       >
+        {/* Critical Risk Telemetry Alert Banner (100% solid, no transparency) */}
+        {isWarning && (
+          <div className="bg-red-600 text-white px-6 py-2.5 flex items-center justify-between text-xs font-bold tracking-wide shadow-md flex-shrink-0 z-30">
+            <div className="flex items-center gap-2">
+              <AlertOctagon className="w-4 h-4 text-red-100 animate-bounce flex-shrink-0" />
+              <span>ALERTA DE SEGURIDAD OPERATIVA: Maniobra crítica detectada por telemetría (IA K-Means perfilando riesgo conductual).</span>
+            </div>
+            <span className="bg-red-700/90 px-2.5 py-0.5 rounded font-mono text-[0.7rem] border border-red-400/40 whitespace-nowrap">
+              Inferencia Activa (:8000)
+            </span>
+          </div>
+        )}
+
         {/* Modal Header */}
         <div className="px-6 py-4 bg-white border-b border-slate-100 flex items-center justify-between">
           <div className="flex items-center gap-3.5">
@@ -295,7 +415,7 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
               <div
                 className="absolute w-full h-full"
                 style={{
-                  transform: `translate(calc(50% - ${pixelOffsetX}px), calc(50% - ${pixelOffsetY}px))`,
+                  transform: `translate(calc(50% - ${fracX}px), calc(50% - ${fracY}px))`,
                 }}
               >
                 {tileGrid.map((tile) => (
@@ -303,7 +423,7 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                     key={`${mapZoom}-${tile.x}-${tile.y}`}
                     src={`https://tile.openstreetmap.org/${mapZoom}/${tile.x}/${tile.y}.png`}
                     alt="Map Tile"
-                    className="absolute w-[256px] h-[256px] object-cover"
+                    className="absolute w-[256px] h-[256px] object-cover select-none pointer-events-none"
                     style={{
                       left: `${tile.dx * 256}px`,
                       top: `${tile.dy * 256}px`,
@@ -354,8 +474,8 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
             <div 
               className="absolute z-20 pointer-events-none flex flex-col items-center"
               style={{
-                left: `calc(50% + ${cameraOffset.x}px)`,
-                top: `calc(50% + ${cameraOffset.y}px)`,
+                left: `calc(50% + ${getPixelOffset(currentLocation.lat, currentLocation.lng).dx}px)`,
+                top: `calc(50% + ${getPixelOffset(currentLocation.lat, currentLocation.lng).dy}px)`,
                 transform: 'translate(-50%, -50%)'
               }}
             >
@@ -375,23 +495,64 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
               </div>
             </div>
 
-            {/* Recenter Button */}
-            {(cameraOffset.x !== 0 || cameraOffset.y !== 0) && (
+            {/* Floating Permanent Navigation Controls (Recenter / Fit Route) */}
+            <div className="absolute bottom-4 right-4 flex items-center gap-2 z-30">
+              {destinationMarker && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onMouseMove={(e) => e.stopPropagation()}
+                  onMouseUp={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const midLat = (currentLocation.lat + destinationMarker.lat) / 2;
+                    const midLng = (currentLocation.lng + destinationMarker.lng) / 2;
+                    setMapCenter({ lat: midLat, lng: midLng });
+                    const maxDelta = Math.max(
+                      Math.abs(currentLocation.lat - destinationMarker.lat),
+                      Math.abs(currentLocation.lng - destinationMarker.lng)
+                    );
+                    if (maxDelta > 0.08) setMapZoom(13);
+                    else if (maxDelta > 0.04) setMapZoom(14);
+                    else if (maxDelta > 0.015) setMapZoom(15);
+                    else setMapZoom(16);
+                  }}
+                  className="px-3.5 py-2 bg-white/95 backdrop-blur shadow-md hover:shadow-lg border border-blue-200/90 rounded-xl text-blue-700 font-bold text-xs flex items-center gap-1.5 hover:bg-blue-50 transition-all cursor-pointer shadow-blue-500/10 active:scale-95"
+                  title="Encuadrar ruta completa entre vehículo y destino"
+                >
+                  <Navigation className="w-3.5 h-3.5 stroke-[2.5]" />
+                  Encuadrar Ruta
+                </button>
+              )}
               <button
                 type="button"
-                onClick={(e) => { e.stopPropagation(); setCameraOffset({ x: 0, y: 0 }); }}
-                className="absolute bottom-6 right-6 px-4 py-2 bg-white/95 backdrop-blur shadow-lg border border-slate-200/60 rounded-full text-slate-700 font-semibold text-sm flex items-center gap-2 hover:bg-slate-50 transition-colors z-30 animate-in slide-in-from-bottom-5"
+                onMouseDown={(e) => e.stopPropagation()}
+                onMouseMove={(e) => e.stopPropagation()}
+                onMouseUp={(e) => e.stopPropagation()}
+                onClick={handleRecenter}
+                className={`px-3.5 py-2 backdrop-blur shadow-md hover:shadow-lg border rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                  followVehicle
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-blue-600/25'
+                    : 'bg-white/95 text-slate-700 border-slate-200/90 hover:bg-slate-50'
+                }`}
+                title="Seguir vehículo en tiempo real"
               >
-                <RotateCcw className="w-4 h-4" />
+                <RotateCcw className="w-3.5 h-3.5 stroke-[2.5]" />
                 Centrar Vehículo
               </button>
-            )}
+            </div>
 
             {/* Floating Map Zoom & Recenter Controls */}
-            <div className="absolute top-4 right-4 z-30 flex flex-col gap-1.5 shadow-md">
+            <div
+              className="absolute top-4 right-4 z-30 flex flex-col gap-1.5 shadow-md"
+              onMouseDown={(e) => e.stopPropagation()}
+              onMouseMove={(e) => e.stopPropagation()}
+              onMouseUp={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+            >
               <button
                 type="button"
-                onClick={() => setMapZoom((prev) => Math.min(18, prev + 1))}
+                onClick={handleZoomIn}
                 title="Acercar mapa"
                 className="w-8 h-8 rounded-lg bg-white/95 hover:bg-white text-slate-700 flex items-center justify-center font-bold border border-slate-200 hover:text-blue-600 transition-colors cursor-pointer"
               >
@@ -399,7 +560,7 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setMapZoom((prev) => Math.max(14, prev - 1))}
+                onClick={handleZoomOut}
                 title="Alejar mapa"
                 className="w-8 h-8 rounded-lg bg-white/95 hover:bg-white text-slate-700 flex items-center justify-center font-bold border border-slate-200 hover:text-blue-600 transition-colors cursor-pointer"
               >
@@ -413,57 +574,6 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
-            </div>
-
-            {/* Floating Telemetry Glassmorphism HUD */}
-            <div className="absolute bottom-4 left-4 right-4 z-30 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-4 shadow-lg flex items-center justify-between gap-4">
-              {/* Speedometer Gauge */}
-              <div className="flex items-center gap-3">
-                <div
-                  className={`p-3 rounded-xl border flex items-center justify-center transition-colors ${
-                    speed > 80
-                      ? 'bg-red-50 text-red-600 border-red-200'
-                      : speed > 50
-                      ? 'bg-amber-50 text-amber-600 border-amber-200'
-                      : 'bg-blue-50 text-blue-600 border-blue-200'
-                  }`}
-                >
-                  <Gauge className="w-6 h-6 stroke-[2.2]" />
-                </div>
-                <div>
-                  <span className="text-[0.75rem] uppercase font-bold tracking-wider text-slate-400 block">
-                    Velocidad Instantánea
-                  </span>
-                  <div className="flex items-baseline gap-1">
-                    <span className={`font-mono text-[1.35rem] font-extrabold tracking-tight ${speedColorClass}`}>
-                      {speed}
-                    </span>
-                    <span className="text-[0.8rem] font-bold text-slate-500">km/h</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Acceleration Chip */}
-              <div className="text-right">
-                <span className="text-[0.75rem] uppercase font-bold tracking-wider text-slate-400 block mb-0.5">
-                  Aceleración
-                </span>
-                <span
-                  className={`inline-block px-3 py-1 rounded-xl text-[0.85rem] font-mono font-extrabold border ${accelColorClass}`}
-                >
-                  {acceleration > 0 ? `+${acceleration.toFixed(1)}` : acceleration.toFixed(1)} m/s²
-                </span>
-              </div>
-
-              {/* GPS Coordinates */}
-              <div className="hidden sm:block border-l border-slate-200 pl-4 text-right">
-                <span className="text-[0.75rem] uppercase font-bold tracking-wider text-slate-400 block mb-0.5 flex items-center justify-end gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-slate-400" /> Coordenadas GPS
-                </span>
-                <span className="font-mono text-[0.8rem] text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200/80 font-bold block">
-                  {currentLocation.lat.toFixed(4)}, {currentLocation.lng.toFixed(4)}
-                </span>
-              </div>
             </div>
           </div>
 
@@ -525,7 +635,7 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                         <Sparkles className="w-4 h-4 text-blue-600" />
                         Inyector de Telemetría
                       </h3>
-                      <p className="text-[0.8rem] text-slate-400">Emulación de eventos hacia WebSocket</p>
+                      <p className="text-[0.9rem] text-slate-400">Vía WebSocket</p>
                     </div>
                     <span className="font-mono text-xs text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg font-bold border border-slate-200/80 shadow-2xs">
                       Pkt: <strong className="text-blue-600">{packetsCount}</strong>
@@ -537,23 +647,70 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                     <div className="flex items-center text-[0.85rem]">
                       <span className="font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                         <Sliders className="w-4 h-4 text-blue-600" />
-                        Velocidad Configurada
+                        Velocímetro
                       </span>
                     </div>
 
-                    {!isSimulating && (
-                      <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-xl text-[0.85rem] text-amber-800 font-medium flex items-center gap-2.5">
-                        <Lock className="w-4.5 h-4.5 text-amber-600 flex-shrink-0" />
-                        <span>Inicia la transmisión para activar los controles de velocidad.</span>
+                    {/* Live Kinematic Telemetry HUD (Instant Speed, Accel, GPS) */}
+                    <div className="bg-slate-50/90 border border-slate-200/90 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        {/* Speedometer Gauge */}
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className={`p-2.5 rounded-xl border flex items-center justify-center transition-colors ${
+                              speed > 80
+                                ? 'bg-red-50 text-red-600 border-red-200'
+                                : speed > 50
+                                ? 'bg-amber-50 text-amber-600 border-amber-200'
+                                : 'bg-blue-50 text-blue-600 border-blue-200'
+                            }`}
+                          >
+                            <Gauge className="w-5 h-5 stroke-[2.2]" />
+                          </div>
+                          <div>
+                            <span className="text-[0.7rem] uppercase font-bold tracking-wider text-slate-400 block">
+                              Velocidad
+                            </span>
+                            <div className="flex items-baseline gap-1">
+                              <span className={`font-mono text-[1.4rem] font-extrabold tracking-tight ${speedColorClass}`}>
+                                {Math.round(speed)}
+                              </span>
+                              <span className="text-[0.775rem] font-bold text-slate-500">km/h</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Acceleration Chip */}
+                        <div className="text-right">
+                          <span className="text-[0.7rem] uppercase font-bold tracking-wider text-slate-400 block mb-1">
+                            Aceleración
+                          </span>
+                          <span
+                            className={`inline-block px-2.5 py-0.5 rounded-lg text-[0.8rem] font-mono font-extrabold border ${accelColorClass}`}
+                          >
+                            {acceleration > 0 ? `+${acceleration.toFixed(1)}` : acceleration.toFixed(1)} m/s²
+                          </span>
+                        </div>
                       </div>
-                    )}
+
+                      {/* GPS Coordinates Bar */}
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/70 text-[0.775rem]">
+                        <span className="text-slate-500 font-medium flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                          Coordenadas GPS:
+                        </span>
+                        <span className="font-mono font-bold text-slate-800 bg-white px-2 py-0.5 rounded-md border border-slate-200 shadow-2xs">
+                          {currentLocation.lat.toFixed(4)}, {currentLocation.lng.toFixed(4)}
+                        </span>
+                      </div>
+                    </div>
 
                     {/* Step Adjustment Buttons */}
                     <div className="grid grid-cols-2 gap-3 pt-0.5">
                       <button
                         type="button"
                         onClick={() => handleStepSpeed(-5)}
-                        disabled={!isSimulating || speed === 0}
+                        disabled={!isSimulating || speed === 0 || isDestinationReached || (remainingDistance !== undefined && remainingDistance < 150)}
                         className="py-2.5 px-4 text-[0.85rem] font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs"
                       >
                         <Minus className="w-4 h-4 stroke-[2.5]" /> -5 km/h
@@ -561,7 +718,7 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleStepSpeed(5)}
-                        disabled={!isSimulating || speed >= 120}
+                        disabled={!isSimulating || speed >= 120 || isDestinationReached || (remainingDistance !== undefined && remainingDistance < 150)}
                         className="py-2.5 px-4 text-[0.85rem] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 active:scale-95 border border-blue-200 rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs"
                       >
                         <Plus className="w-4 h-4 stroke-[2.5]" /> +5 km/h
@@ -569,63 +726,79 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Toggle Transmission Button */}
-                  <button
-                    type="button"
-                    onClick={handleToggleSimulation}
-                    className={`w-full py-3.5 px-4 rounded-xl font-bold text-[0.955rem] flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-md active:scale-98 ${
-                      isSimulating
-                        ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-amber-600/20'
-                        : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-600/25'
-                    }`}
-                  >
-                    {isSimulating ? (
-                      <>
-                        <Pause className="w-5 h-5 fill-white" /> Pausar Transmisión (2s)
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-5 h-5 fill-white" /> Iniciar Transmisión Automática
-                      </>
-                    )}
-                  </button>
-
                   {/* Forced Risk Events */}
                   <div className="space-y-2 pt-1 border-t border-slate-100">
                     <label className="text-[0.85rem] font-bold text-slate-700 uppercase tracking-wider block">
-                      Inyección de Eventos Críticos (IA)
+                      Inyección de Eventos Críticos
                     </label>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-2 gap-3 pt-1">
                       <button
                         type="button"
                         onClick={handleSuddenAcceleration}
-                        disabled={!isSimulating}
-                        className="p-3 bg-amber-50/90 hover:bg-amber-100 border border-amber-200 text-amber-900 rounded-xl text-left transition-all cursor-pointer shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed"
+                        disabled={!isSimulating || isDestinationReached || (remainingDistance !== undefined && remainingDistance < 150)}
+                        className="group flex flex-col items-center justify-center gap-2 py-3 px-2 bg-rose-50/50 hover:bg-rose-100/60 active:scale-95 border border-rose-200/60 rounded-xl transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       >
-                        <div className="flex items-center gap-1.5 font-bold text-[0.85rem] text-amber-800">
-                          <Flame className="w-4 h-4 text-amber-600 flex-shrink-0" />
-                          <span>Aceleración Brusca</span>
+                        <div className="flex items-center gap-1.5">
+                          <Gauge className="w-5 h-5 text-rose-500 group-hover:scale-110 transition-transform" />
+                          <div className="text-[0.9rem] font-bold text-rose-700 uppercase tracking-wider text-center leading-tight">
+                            Aceleración
+                          </div>
                         </div>
-                        <div className="text-[0.725rem] text-amber-700 mt-1">
-                          +4.8 m/s² • 100 km/h
+                        <div className="text-[0.7rem] font-medium text-rose-500/90 bg-rose-100/60 px-2 py-0.5 rounded-sm">
+                          100 km/h • Alto Riesgo
                         </div>
                       </button>
-
+                      
                       <button
                         type="button"
                         onClick={handleHardBraking}
-                        disabled={!isSimulating || speed === 0}
-                        className="p-3 bg-red-50/90 hover:bg-red-100 border border-red-200 text-red-900 rounded-xl text-left transition-all cursor-pointer shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed"
+                        disabled={!isSimulating || isDestinationReached || (remainingDistance !== undefined && remainingDistance < 150)}
+                        className="group flex flex-col items-center justify-center gap-2 py-3 px-2 bg-orange-50/50 hover:bg-orange-100/60 active:scale-95 border border-orange-200/60 rounded-xl transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       >
-                        <div className="flex items-center gap-1.5 font-bold text-[0.85rem] text-red-800">
-                          <AlertOctagon className="w-4 h-4 text-red-600 flex-shrink-0" />
-                          <span>Frenazo Crítico</span>
+                        <div className="flex items-center gap-1.5">
+                          <AlertTriangle className="w-5 h-5 text-orange-500 group-hover:scale-110 transition-transform" />
+                          <div className="text-[0.9rem] font-bold text-orange-700 uppercase tracking-wider text-center leading-tight">
+                            Frenado
+                          </div>
                         </div>
-                        <div className="text-[0.725rem] text-red-700 mt-1">
+                        <div className="text-[0.7rem] font-medium text-orange-500/90 bg-orange-100/60 px-2 py-0.5 rounded-sm">
                           -6.8 m/s² • Alto Riesgo
                         </div>
                       </button>
                     </div>
+                  </div>
+
+                  {/* Toggle Transmission Button */}
+                  <div className="pt-4">
+                    <button
+                      type="button"
+                      onClick={handleToggleSimulation}
+                      className={`w-full py-3.5 px-4 rounded-xl font-bold text-[0.955rem] flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-md active:scale-98 ${
+                        isSimulating
+                          ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-amber-600/20'
+                          : isDestinationReached
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/25'
+                            : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-600/25'
+                      }`}
+                    >
+                      {isSimulating ? (
+                        <>
+                          <Pause className="w-5 h-5 fill-white" /> Pausar Transmisión (2s)
+                        </>
+                      ) : isDestinationReached ? (
+                        <>
+                          <RotateCcw className="w-5 h-5 stroke-[2.5]" /> Iniciar Nuevo Viaje
+                        </>
+                      ) : packetsCount > 0 ? (
+                        <>
+                          <Play className="w-5 h-5 fill-white" /> Reanudar Transmisión Automática
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-5 h-5 fill-white" /> Iniciar Transmisión Automática
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
 
@@ -667,6 +840,11 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                       <span className="text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200/80 inline-flex items-center gap-1.5 shadow-2xs">
                         <Radio className="w-3.5 h-3.5 text-blue-600 animate-pulse" />
                         En transmisión ({packetsCount} paquetes). Puedes finalizar en cualquier momento.
+                      </span>
+                    ) : isDestinationReached ? (
+                      <span className="text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200/80 inline-flex items-center gap-1.5 shadow-2xs">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        Vehículo arribó a su destino. Transmisión apagada ({packetsCount} paquetes).
                       </span>
                     ) : (
                       <span className="text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200/80 inline-flex items-center gap-1.5 shadow-2xs">

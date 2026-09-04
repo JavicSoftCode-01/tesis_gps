@@ -68,9 +68,11 @@ export const DashboardPage: React.FC = () => {
       // Clean any orphaned simulation state in localStorage and hydrate active rentals
       const activeRentalIds = activeRentalsData.map((r) => r.id);
       telemetrySimulationManager.cleanOrphanedSimulations(activeRentalIds);
-      activeRentalsData.forEach((r) => {
-        const lastTelemetry = r.trips?.[0]?.telemetries?.[0];
-        telemetrySimulationManager.getState(r.id, lastTelemetry?.latitude, lastTelemetry?.longitude);
+      activeRentalIds.forEach((id) => {
+        const r = activeRentalsData.find((item) => item.id === id);
+        const lastTelemetry = r?.trips?.[0]?.telemetries?.[0];
+        const lastTrip = r?.trips?.[0];
+        telemetrySimulationManager.getState(id, lastTelemetry?.latitude, lastTelemetry?.longitude, lastTrip?.id);
       });
 
       // Map Active Rentals
@@ -82,8 +84,8 @@ export const DashboardPage: React.FC = () => {
           license_plate: r.vehicle ? r.vehicle.license_plate : 'N/A',
           vehicle_name: r.vehicle ? `${r.vehicle.brand} ${r.vehicle.model}` : 'Vehículo',
           start_time: new Date(r.start_time),
-          initial_lat: lastTelemetry?.latitude || -2.149,
-          initial_lng: lastTelemetry?.longitude || -79.593,
+          initial_lat: lastTelemetry?.latitude || -2.14989,
+          initial_lng: lastTelemetry?.longitude || -79.60316,
         };
       });
       setRentals(mappedRentals);
@@ -155,18 +157,41 @@ export const DashboardPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const handleTelemetry = (data: TelemetryPayload) => {
-      setLiveSpeeds((prev) => ({
-        ...prev,
-        [data.rental_id]: data.speed,
-      }));
+    // 1. Subscribe to local telemetry simulation manager for all rentals (real-time sync even if modal is closed)
+    const unsubscribes = rentals.map((rental) => {
+      const currentSim = telemetrySimulationManager.getState(rental.id);
+      if (currentSim) {
+        setLiveSpeeds((prev) => ({
+          ...prev,
+          [rental.id]: Math.round(currentSim.speed),
+        }));
+      }
+
+      return telemetrySimulationManager.subscribe(rental.id, (simState) => {
+        setLiveSpeeds((prev) => ({
+          ...prev,
+          [rental.id]: Math.round(simState.speed),
+        }));
+      });
+    });
+
+    // 2. Also listen for WebSocket updates broadcast from backend
+    const handleTelemetry = (data: any) => {
+      const rentalId = data.rental_id;
+      if (rentalId && typeof data.speed === 'number') {
+        setLiveSpeeds((prev) => ({
+          ...prev,
+          [rentalId]: Math.round(data.speed),
+        }));
+      }
     };
 
     socket.on('map_update', handleTelemetry);
     return () => {
+      unsubscribes.forEach((unsub) => unsub());
       socket.off('map_update', handleTelemetry);
     };
-  }, []);
+  }, [rentals]);
 
   const handleRentalCompleted = async (rentalId: string) => {
     setRentals((prev) => prev.filter((r) => r.id !== rentalId));
@@ -506,7 +531,7 @@ export const DashboardPage: React.FC = () => {
                                 : 'text-slate-700'
                             }`}
                           >
-                            {liveSpeed}
+                            {Math.round(liveSpeed)}
                           </span>
                           <span className="text-[0.8rem] text-slate-400 font-bold">km/h</span>
                         </div>

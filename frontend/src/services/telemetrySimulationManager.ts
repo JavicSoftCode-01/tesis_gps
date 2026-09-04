@@ -19,20 +19,32 @@ export interface RouteWaypoint {
 }
 
 /**
- * Realistic road circuit in Milagro, Guayas, Ecuador.
- * Traced along real asphalt streets: Av. Mariscal Sucre, Guayas 117, Manuel Orbe,
- * Antonio Almeda, Modesto Medina, and connecting avenues.
+ * Coordenadas oficiales exactas de la Universidad Estatal de Milagro (UNEMI)
+ * Latitud: -2.14989°, Longitud: -79.60316°
+ */
+export const UNEMI_LOCATION = {
+  lat: -2.14989,
+  lng: -79.60316,
+  streetName: 'Universidad Estatal de Milagro (UNEMI)',
+};
+
+/**
+ * Circuito vial realista en Milagro con origen y retorno exacto en el campus UNEMI.
+ * Trazado por las calles urbanas adyacentes: Av. 17 de Septiembre, Monseñor Leonidas Proaño,
+ * Presidente Víctor Emilio Estrada, Lic. Víctor Hugo Vicuña, Av. Cristóbal Colón y Av. Jaime Roldós.
  */
 export const MILAGRO_REAL_ROUTE: RouteWaypoint[] = [
-  { lat: -2.12420, lng: -79.57280, streetName: 'Avenida Mariscal Sucre' },
-  { lat: -2.12250, lng: -79.57180, streetName: 'Av. Mariscal Sucre & Guayas 117' },
-  { lat: -2.12050, lng: -79.57070, streetName: 'Av. Mariscal Sucre & Cayambe' },
-  { lat: -2.11890, lng: -79.56980, streetName: 'Av. Mariscal Sucre & Manuel Orbe' },
-  { lat: -2.11970, lng: -79.56780, streetName: 'Calle Manuel Orbe Viñarroel' },
-  { lat: -2.12210, lng: -79.56840, streetName: 'Calle Antonio Almeda Vargas' },
-  { lat: -2.12180, lng: -79.57020, streetName: 'Calle Modesto Medina' },
-  { lat: -2.12350, lng: -79.57120, streetName: 'Calle Alberto Bayas' },
-  { lat: -2.12420, lng: -79.57280, streetName: 'Retorno Av. Mariscal Sucre' },
+  { lat: -2.14989, lng: -79.60316, streetName: 'UNEMI - Campus Universitario Central' },
+  { lat: -2.14699, lng: -79.60034, streetName: 'Avenida 17 de Septiembre' },
+  { lat: -2.14493, lng: -79.59936, streetName: 'Avenida Monseñor Leonidas Proaño' },
+  { lat: -2.14663, lng: -79.59441, streetName: 'Presidente Víctor Emilio Estrada' },
+  { lat: -2.14129, lng: -79.59401, streetName: 'Licenciado Víctor Hugo Vicuña' },
+  { lat: -2.13943, lng: -79.59452, streetName: 'Avenida Cristóbal Colón' },
+  { lat: -2.13958, lng: -79.59976, streetName: 'Calle 3 de Noviembre' },
+  { lat: -2.14118, lng: -79.60013, streetName: 'Avenida del Periodista' },
+  { lat: -2.14249, lng: -79.60092, streetName: 'Avenida Jaime Roldós' },
+  { lat: -2.14699, lng: -79.60034, streetName: 'Av. 17 de Septiembre (Acceso UNEMI)' },
+  { lat: -2.14989, lng: -79.60316, streetName: 'Retorno a UNEMI' },
 ];
 
 export interface RentalSimulationState {
@@ -48,6 +60,8 @@ export interface RentalSimulationState {
   segmentProgress: number; // 0.0 to 1.0 along current street segment
   route?: RouteWaypoint[];
   tripId?: string;
+  isDestinationReached?: boolean;
+  remainingDistance?: number;
 }
 
 type Listener = (state: RentalSimulationState) => void;
@@ -77,6 +91,8 @@ class TelemetrySimulationManager {
         segmentProgress: state.segmentProgress,
         route: state.route,
         tripId: state.tripId,
+        isDestinationReached: state.isDestinationReached,
+        remainingDistance: state.remainingDistance,
         lastSaved: Date.now(),
       });
       localStorage.setItem(`${STORAGE_PREFIX}${rentalId}`, serialized);
@@ -100,22 +116,30 @@ class TelemetrySimulationManager {
           parsedAccel = 0.3;
         }
 
+        // Asegurar que antes de transmitir o si tiene coordenadas antiguas fuera de la UNEMI exacta, se ancle a la UNEMI
+        const isFarAway =
+          !parsed.currentLocation ||
+          Math.abs(parsed.currentLocation.lat - UNEMI_LOCATION.lat) > 0.003 ||
+          Math.abs(parsed.currentLocation.lng - UNEMI_LOCATION.lng) > 0.003;
+        const initialLoc = (parsed.packetsCount === 0 || isFarAway)
+          ? { lat: UNEMI_LOCATION.lat, lng: UNEMI_LOCATION.lng }
+          : parsed.currentLocation;
+
         return {
           rentalId,
           isSimulating: Boolean(parsed.isSimulating),
           speed: parsedSpeed,
           acceleration: parsedAccel,
-          currentLocation: parsed.currentLocation || {
-            lat: MILAGRO_REAL_ROUTE[0].lat,
-            lng: MILAGRO_REAL_ROUTE[0].lng,
-          },
+          currentLocation: initialLoc,
           packetsCount: Number(parsed.packetsCount) || 0,
           altitude: Number(parsed.altitude) || 12,
           isWarning: false,
-          waypointIndex: Number(parsed.waypointIndex) || 0,
-          segmentProgress: Number(parsed.segmentProgress) || 0,
-          route: parsed.route || undefined,
+          waypointIndex: isFarAway ? 0 : (Number(parsed.waypointIndex) || 0),
+          segmentProgress: isFarAway ? 0 : (Number(parsed.segmentProgress) || 0),
+          route: isFarAway ? undefined : (parsed.route || undefined),
           tripId: parsed.tripId || undefined,
+          isDestinationReached: Boolean(parsed.isDestinationReached),
+          remainingDistance: typeof parsed.remainingDistance === 'number' ? parsed.remainingDistance : undefined,
         };
       }
     } catch {
@@ -160,18 +184,19 @@ class TelemetrySimulationManager {
   /**
    * Gets or initializes state for a rental session, restoring from storage upon F5
    */
-  public getState(rentalId: string, initialLat?: number, initialLng?: number): RentalSimulationState {
+  public getState(rentalId: string, initialLat?: number, initialLng?: number, tripId?: string): RentalSimulationState {
     if (!this.states.has(rentalId)) {
       const restored = this.loadFromStorage(rentalId);
       if (restored) {
+        if (!restored.tripId && tripId) restored.tripId = tripId;
         this.states.set(rentalId, restored);
         // If simulation was running prior to browser refresh, auto-resume socket loop immediately
         if (restored.isSimulating && !this.intervals.has(rentalId)) {
           setTimeout(() => this.startTransmission(rentalId), 50);
         }
       } else {
-        const defaultLat = initialLat ?? MILAGRO_REAL_ROUTE[0].lat;
-        const defaultLng = initialLng ?? MILAGRO_REAL_ROUTE[0].lng;
+        const defaultLat = initialLat ?? UNEMI_LOCATION.lat;
+        const defaultLng = initialLng ?? UNEMI_LOCATION.lng;
         const newState: RentalSimulationState = {
           rentalId,
           isSimulating: false,
@@ -186,9 +211,13 @@ class TelemetrySimulationManager {
           isWarning: false,
           waypointIndex: 0,
           segmentProgress: 0,
+          tripId: tripId || undefined,
         };
         this.states.set(rentalId, newState);
       }
+    } else if (tripId) {
+      const current = this.states.get(rentalId)!;
+      if (!current.tripId) current.tripId = tripId;
     }
     return this.states.get(rentalId)!;
   }
@@ -227,6 +256,7 @@ class TelemetrySimulationManager {
     state.route = customRoute;
     state.waypointIndex = 0;
     state.segmentProgress = 0;
+    state.isDestinationReached = false;
     
     if (customRoute.length > 0) {
       state.currentLocation = { lat: customRoute[0].lat, lng: customRoute[0].lng };
@@ -261,13 +291,10 @@ class TelemetrySimulationManager {
    * Moves vehicle strictly along street waypoints based on current speed
    */
   private calculateNextStreetPosition(state: RentalSimulationState, speedKmh: number, deltaSec: number): void {
-    if (speedKmh <= 0) return;
+    if (speedKmh <= 0 && state.speed <= 0) return;
 
     const activeRoute = state.route && state.route.length > 1 ? state.route : MILAGRO_REAL_ROUTE;
     
-    // Distance covered in meters: (speed in km/h * 1000 / 3600) * deltaSec
-    const metersCovered = (speedKmh * (1000 / 3600)) * deltaSec;
-
     const numWaypoints = activeRoute.length;
     let currIdx = state.waypointIndex % numWaypoints;
     let nextIdx = (currIdx + 1) % numWaypoints;
@@ -287,6 +314,39 @@ class TelemetrySimulationManager {
     const lngDiffMeters = (pB.lng - pA.lng) * 111320 * Math.cos((pA.lat * Math.PI) / 180);
     const segmentLengthMeters = Math.sqrt(latDiffMeters * latDiffMeters + lngDiffMeters * lngDiffMeters);
 
+    // Calculate remaining distance to destination and dynamically decelerate
+    if (isCustomRoute) {
+      let remainingDistance = segmentLengthMeters * (1.0 - state.segmentProgress);
+      for (let i = currIdx + 1; i < numWaypoints - 1; i++) {
+        const p1 = activeRoute[i];
+        const p2 = activeRoute[i + 1];
+        const dLat = (p2.lat - p1.lat) * 111320;
+        const dLng = (p2.lng - p1.lng) * 111320 * Math.cos((p1.lat * Math.PI) / 180);
+        remainingDistance += Math.sqrt(dLat * dLat + dLng * dLng);
+      }
+      state.remainingDistance = remainingDistance;
+      
+      // Decelerate smoothly when less than 150 meters away
+      if (remainingDistance < 150 && state.speed > 0) {
+        const currentSpeedMs = state.speed * (1000 / 3600);
+        // Desired stopping distance is remainingDistance. a = v^2 / (2 * s)
+        let decelMs2 = (currentSpeedMs * currentSpeedMs) / (2 * Math.max(1, remainingDistance));
+        
+        // Apply reasonable bounds for braking
+        decelMs2 = Math.min(Math.max(decelMs2, 0.5), 3.0); 
+
+        let newSpeedMs = currentSpeedMs - (decelMs2 * deltaSec);
+        if (remainingDistance < 2 || newSpeedMs < 0.5) newSpeedMs = 0;
+        
+        state.speed = Math.round(newSpeedMs * (3600 / 1000));
+        state.acceleration = Number((-decelMs2).toFixed(1));
+        speedKmh = state.speed;
+      }
+    }
+
+    // Distance covered in meters: (speed in km/h * 1000 / 3600) * deltaSec
+    const metersCovered = (speedKmh * (1000 / 3600)) * deltaSec;
+
     if (segmentLengthMeters < 1) {
       state.waypointIndex = nextIdx;
       state.segmentProgress = 0;
@@ -295,6 +355,11 @@ class TelemetrySimulationManager {
 
     let progressIncrement = metersCovered / segmentLengthMeters;
     let newProgress = state.segmentProgress + progressIncrement;
+
+    // Force destination arrival if we completely stopped on the final stretch
+    if (isCustomRoute && speedKmh === 0 && currIdx === numWaypoints - 2) {
+      newProgress = 1.0;
+    }
 
     if (newProgress >= 1.0) {
       // Advanced past the intersection, advance waypoint
@@ -307,6 +372,9 @@ class TelemetrySimulationManager {
          state.segmentProgress = 0;
          state.speed = 0;
          state.acceleration = 0;
+         state.isDestinationReached = true;
+         state.remainingDistance = 0;
+         this.pauseTransmission(state.rentalId);
          return;
       }
       
@@ -332,8 +400,11 @@ class TelemetrySimulationManager {
     const state = this.states.get(rentalId);
     if (!state) return;
 
-    const curSpeed = override?.speed !== undefined ? override.speed : state.speed;
-    let curAccel = override?.acceleration !== undefined ? override.acceleration : state.acceleration;
+    if (override?.speed !== undefined) state.speed = override.speed;
+    if (override?.acceleration !== undefined) state.acceleration = override.acceleration;
+
+    let curSpeed = state.speed;
+    let curAccel = state.acceleration;
 
     // If vehicle is moving and acceleration is flat 0, generate realistic road traction acceleration (+0.2 to +0.5 m/s²)
     if (curSpeed > 0 && Math.abs(curAccel) < 0.15) {
@@ -341,28 +412,28 @@ class TelemetrySimulationManager {
     } else if (curSpeed === 0 && Math.abs(curAccel) < 0.6) {
       curAccel = 0.0;
     }
+    state.acceleration = curAccel;
 
     // Advance position strictly along Milagro street route (2 second interval)
     this.calculateNextStreetPosition(state, curSpeed, 2.0);
 
-    state.speed = curSpeed;
-    state.acceleration = curAccel;
     state.packetsCount += 1;
 
     if (state.tripId) {
       const payload: any = {
+        rental_id: rentalId,
         trip_id: state.tripId,
         latitude: state.currentLocation.lat,
         longitude: state.currentLocation.lng,
         altitude: state.altitude,
-        speed: curSpeed,
-        acceleration: curAccel,
+        speed: Math.round(state.speed),
+        acceleration: Number(state.acceleration.toFixed(1)),
         timestamp: new Date().toISOString(),
       };
       socket.emit('telemetry_update', payload);
     }
 
-    if (curSpeed > 80 || curAccel < -3.0 || curAccel > 4.0) {
+    if (state.speed > 80 || state.acceleration < -3.0 || state.acceleration > 4.0) {
       state.isWarning = true;
       const existingTimeout = this.warningTimeouts.get(rentalId);
       if (existingTimeout) clearTimeout(existingTimeout);
@@ -483,6 +554,23 @@ class TelemetrySimulationManager {
     state.speed = 0;
     state.acceleration = -6.8;
     this.emitPacket(rentalId, { speed: 0, acceleration: -6.8 });
+  }
+
+  /**
+   * Resets reached destination state allowing the vehicle to begin a new trip from its current location
+   */
+  public resetDestination(rentalId: string): void {
+    const state = this.states.get(rentalId);
+    if (!state) return;
+    state.isDestinationReached = false;
+    state.route = undefined;
+    state.remainingDistance = undefined;
+    state.waypointIndex = 0;
+    state.segmentProgress = 0;
+    state.speed = 0;
+    state.acceleration = 0;
+    this.saveToStorage(rentalId, state);
+    this.notify(rentalId);
   }
 
   /**
