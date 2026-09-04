@@ -109,6 +109,9 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
       setOsrmRoute(null);
       return;
     }
+    if (!destinationMarker) {
+      return;
+    }
     telemetrySimulationManager.toggleTransmission(rental.id);
   };
 
@@ -759,7 +762,7 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleStepSpeed(-5)}
-                        disabled={!isSimulating || speed === 0 || isDestinationReached || (remainingDistance !== undefined && remainingDistance < 150)}
+                        disabled={!isSimulating || speed === 0 || isDestinationReached}
                         className="py-2.5 px-4 text-[0.85rem] font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs"
                       >
                         <Minus className="w-4 h-4 stroke-[2.5]" /> -5 km/h
@@ -767,7 +770,7 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleStepSpeed(5)}
-                        disabled={!isSimulating || speed >= 120 || isDestinationReached || (remainingDistance !== undefined && remainingDistance < 150)}
+                        disabled={!isSimulating || speed >= 120 || isDestinationReached}
                         className="py-2.5 px-4 text-[0.85rem] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 active:scale-95 border border-blue-200 rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs"
                       >
                         <Plus className="w-4 h-4 stroke-[2.5]" /> +5 km/h
@@ -784,7 +787,7 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                       <button
                         type="button"
                         onClick={handleSuddenAcceleration}
-                        disabled={!isSimulating || isDestinationReached || (remainingDistance !== undefined && remainingDistance < 150)}
+                        disabled={!isSimulating || isDestinationReached}
                         className="group flex flex-col items-center justify-center gap-2 py-3 px-2 bg-rose-50/50 hover:bg-rose-100/60 active:scale-95 border border-rose-200/60 rounded-xl transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <div className="flex items-center gap-1.5">
@@ -801,7 +804,7 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                       <button
                         type="button"
                         onClick={handleHardBraking}
-                        disabled={!isSimulating || isDestinationReached || (remainingDistance !== undefined && remainingDistance < 150)}
+                        disabled={!isSimulating || isDestinationReached}
                         className="group flex flex-col items-center justify-center gap-2 py-3 px-2 bg-orange-50/50 hover:bg-orange-100/60 active:scale-95 border border-orange-200/60 rounded-xl transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <div className="flex items-center gap-1.5">
@@ -827,7 +830,9 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                           ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-amber-600/20'
                           : isDestinationReached
                             ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/25'
-                            : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-600/25'
+                            : !destinationMarker
+                              ? 'bg-blue-600/90 hover:bg-blue-600 text-white shadow-blue-600/25'
+                              : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-600/25'
                       }`}
                     >
                       {isSimulating ? (
@@ -837,6 +842,10 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                       ) : isDestinationReached ? (
                         <>
                           <RotateCcw className="w-5 h-5 stroke-[2.5]" /> Iniciar Nuevo Viaje
+                        </>
+                      ) : !destinationMarker ? (
+                        <>
+                          <MapPin className="w-5 h-5" /> Marca un Destino en el Mapa
                         </>
                       ) : packetsCount > 0 ? (
                         <>
@@ -880,25 +889,35 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
 
                   {/* Informative Telemetry Status Footnote */}
                   <div className="flex justify-center text-[0.75rem] font-medium pt-0.5">
-                    {packetsCount === 0 ? (
+                    {packetsCount === 0 && !destinationMarker ? (
+                      <span className="text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200/80 inline-flex items-center gap-1.5 shadow-2xs">
+                        <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                        Haz clic en el mapa para fijar tu primer destino.
+                      </span>
+                    ) : packetsCount === 0 ? (
                       <span className="text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200/80 inline-flex items-center gap-1.5 shadow-2xs">
                         <Lock className="w-3.5 h-3.5 text-amber-600" />
-                        Inicia la transmisión para registrar telemetría antes de finalizar.
+                        Inicia transmisión y acelera (+5 km/h) para registrar telemetría.
                       </span>
                     ) : isSimulating ? (
                       <span className="text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200/80 inline-flex items-center gap-1.5 shadow-2xs">
                         <Radio className="w-3.5 h-3.5 text-blue-600 animate-pulse" />
-                        En transmisión ({packetsCount} paquetes). Puedes finalizar en cualquier momento.
+                        En transmisión ({packetsCount} paquetes). Controla la velocidad con +5 / -5 km/h.
                       </span>
                     ) : isDestinationReached ? (
                       <span className="text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200/80 inline-flex items-center gap-1.5 shadow-2xs">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                         Vehículo arribó a su destino. Transmisión apagada ({packetsCount} paquetes).
                       </span>
+                    ) : !destinationMarker ? (
+                      <span className="text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200/80 inline-flex items-center gap-1.5 shadow-2xs">
+                        <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                        Ruta limpiada. Haz clic en cualquier calle del mapa para fijar el siguiente destino.
+                      </span>
                     ) : (
                       <span className="text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200/80 inline-flex items-center gap-1.5 shadow-2xs">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        Transmisión pausada ({packetsCount} paquetes). Listo para dictamen de IA.
+                        Transmisión pausada ({packetsCount} paquetes). Listo para reanudar o finalizar.
                       </span>
                     )}
                   </div>

@@ -116,12 +116,8 @@ class TelemetrySimulationManager {
           parsedAccel = 0.3;
         }
 
-        // Asegurar que antes de transmitir o si tiene coordenadas antiguas fuera de la UNEMI exacta, se ancle a la UNEMI
-        const isFarAway =
-          !parsed.currentLocation ||
-          Math.abs(parsed.currentLocation.lat - UNEMI_LOCATION.lat) > 0.003 ||
-          Math.abs(parsed.currentLocation.lng - UNEMI_LOCATION.lng) > 0.003;
-        const initialLoc = (parsed.packetsCount === 0 || isFarAway)
+        // Preserve actual vehicle location without forcing back to UNEMI
+        const initialLoc = (!parsed.currentLocation || parsed.packetsCount === 0)
           ? { lat: UNEMI_LOCATION.lat, lng: UNEMI_LOCATION.lng }
           : parsed.currentLocation;
 
@@ -134,9 +130,9 @@ class TelemetrySimulationManager {
           packetsCount: Number(parsed.packetsCount) || 0,
           altitude: Number(parsed.altitude) || 12,
           isWarning: false,
-          waypointIndex: isFarAway ? 0 : (Number(parsed.waypointIndex) || 0),
-          segmentProgress: isFarAway ? 0 : (Number(parsed.segmentProgress) || 0),
-          route: isFarAway ? undefined : (parsed.route || undefined),
+          waypointIndex: Number(parsed.waypointIndex) || 0,
+          segmentProgress: Number(parsed.segmentProgress) || 0,
+          route: parsed.route || undefined,
           tripId: parsed.tripId || undefined,
           isDestinationReached: Boolean(parsed.isDestinationReached),
           remainingDistance: typeof parsed.remainingDistance === 'number' ? parsed.remainingDistance : undefined,
@@ -346,9 +342,16 @@ class TelemetrySimulationManager {
    * Moves vehicle strictly along street waypoints based on current speed
    */
   private calculateNextStreetPosition(state: RentalSimulationState, speedKmh: number, deltaSec: number): void {
-    const activeRoute = state.route && state.route.length > 1 ? state.route : MILAGRO_REAL_ROUTE;
+    // If no custom route is set, vehicle is parked: NEVER move or fly across the map!
+    if (!state.route || state.route.length <= 1) {
+      state.speed = 0;
+      state.acceleration = 0;
+      return;
+    }
+
+    const activeRoute = state.route;
     const numWaypoints = activeRoute.length;
-    const isCustomRoute = Boolean(state.route && state.route.length > 1);
+    const isCustomRoute = true;
 
     let currIdx = state.waypointIndex % numWaypoints;
     let nextIdx = (currIdx + 1) % numWaypoints;
@@ -387,8 +390,8 @@ class TelemetrySimulationManager {
       }
       state.remainingDistance = Math.round(remainingDist);
 
-      // Check if we are already within 6 meters of the destination pin: SNAP AND FINISH!
-      if (remainingDist <= 6) {
+      // Check if we are already within 4 meters of the destination pin: SNAP AND FINISH!
+      if (remainingDist <= 4) {
         state.currentLocation = { lat: activeRoute[numWaypoints - 1].lat, lng: activeRoute[numWaypoints - 1].lng };
         state.waypointIndex = numWaypoints - 1;
         state.segmentProgress = 0;
@@ -401,19 +404,28 @@ class TelemetrySimulationManager {
         return;
       }
 
-      // Smooth deceleration curve approaching destination (< 160 meters)
-      if (remainingDist < 160) {
-        // Target speed drops smoothly but maintains at least 8 km/h approach speed so it NEVER stalls early
-        const targetSpeedKmh = Math.max(8, Math.round(Math.sqrt(2 * 1.5 * remainingDist) * 3.6));
-        
+      // Smooth staged deceleration curve so the user VISUALLY SEES speed decrease tick by tick
+      if (remainingDist < 180) {
+        let maxAllowedSpeed = 22;
+        if (remainingDist <= 12) {
+          maxAllowedSpeed = 3;
+        } else if (remainingDist <= 30) {
+          maxAllowedSpeed = 6;
+        } else if (remainingDist <= 65) {
+          maxAllowedSpeed = 10;
+        } else if (remainingDist <= 110) {
+          maxAllowedSpeed = 15;
+        }
+
         let newSpeed = state.speed;
-        if (newSpeed > targetSpeedKmh) {
-          const dropKmh = Math.round(2.0 * deltaSec * 3.6); // smooth ~14 km/h reduction every 2s
-          newSpeed = Math.max(targetSpeedKmh, newSpeed - dropKmh);
-          state.acceleration = -2.0;
-        } else if (newSpeed < 8) {
-          newSpeed = 8;
-          state.acceleration = 0.5;
+        if (newSpeed > maxAllowedSpeed) {
+          // Decelerate smoothly by 4 to 5 km/h per 2-second interval so the speedometer drops visibly
+          const drop = Math.min(5, newSpeed - maxAllowedSpeed);
+          newSpeed = Math.max(maxAllowedSpeed, newSpeed - drop);
+          state.acceleration = -Number((drop / 3.6 / deltaSec).toFixed(1));
+        } else if (newSpeed < 3) {
+          newSpeed = 3;
+          state.acceleration = 0.3;
         }
         state.speed = newSpeed;
         speedKmh = newSpeed;
@@ -572,21 +584,11 @@ class TelemetrySimulationManager {
       state.isDestinationReached = false;
     }
 
-    if (!state.tripId) {
+    if (!state.tripId && state.route && state.route.length > 1) {
       this.ensureTrip(rentalId);
     }
 
-    // Give an initial driving speed if starting from complete stop
-    if (state.speed === 0) {
-      const isCustomRoute = Boolean(state.route && state.route.length > 1);
-      if (isCustomRoute && state.remainingDistance !== undefined && state.remainingDistance < 60) {
-        state.speed = 10;
-      } else {
-        state.speed = 20;
-      }
-      state.acceleration = 1.2;
-    }
-
+    // Keep speed at 0 so the user has full control to accelerate manually with +5 km/h
     this.notify(rentalId);
 
     // Send immediate packet upon starting
