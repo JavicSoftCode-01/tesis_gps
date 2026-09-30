@@ -378,6 +378,13 @@ class TelemetrySimulationManager {
     const lngDiffMeters = (pB.lng - pA.lng) * 111320 * Math.cos((pA.lat * Math.PI) / 180);
     const segmentLengthMeters = Math.sqrt(latDiffMeters * latDiffMeters + lngDiffMeters * lngDiffMeters);
 
+    // If vehicle is stopped at 0 km/h, stay at 0 km/h until user presses +5 km/h
+    if (speedKmh <= 0 && state.speed <= 0) {
+      state.speed = 0;
+      state.acceleration = 0.0;
+      return;
+    }
+
     // 2. Calculate remaining distance to destination for custom routes
     if (isCustomRoute) {
       let remainingDist = segmentLengthMeters * Math.max(0, 1.0 - state.segmentProgress);
@@ -423,9 +430,12 @@ class TelemetrySimulationManager {
           const drop = Math.min(5, newSpeed - maxAllowedSpeed);
           newSpeed = Math.max(maxAllowedSpeed, newSpeed - drop);
           state.acceleration = -Number((drop / 3.6 / deltaSec).toFixed(1));
-        } else if (newSpeed < 3) {
+        } else if (state.speed > 0 && newSpeed < 3) {
           newSpeed = 3;
           state.acceleration = 0.3;
+        } else if (state.speed === 0) {
+          newSpeed = 0;
+          state.acceleration = 0.0;
         }
         state.speed = newSpeed;
         speedKmh = newSpeed;
@@ -652,7 +662,10 @@ class TelemetrySimulationManager {
     if (!state) return;
 
     const nextSpeed = Math.max(0, Math.min(140, state.speed + delta));
-    const accelCalc = delta > 0 ? 1.8 : delta < 0 ? -1.6 : 0;
+    const speedDeltaKmh = nextSpeed - state.speed;
+    const accelCalc = speedDeltaKmh !== 0
+      ? Number((speedDeltaKmh / 3.6 / 2.0).toFixed(1))
+      : 0.0;
     state.speed = nextSpeed;
     state.acceleration = accelCalc;
 

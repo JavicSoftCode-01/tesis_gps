@@ -83,3 +83,6 @@ tmp/
 temp/
 *.tmp
 *.bak
+
+#pdf
+INFORME_TECNICO.pdf
