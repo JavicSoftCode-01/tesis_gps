@@ -1,56 +1,75 @@
-/**
- * Backend Entry Point & WebSocket Server
- * 
- * @author Backend Engineering Team
- * @description Configures Express HTTP server, Socket.io for multi-vehicle real-time telemetry, and API routes.
- */
-
 import express, { Express, Request, Response } from 'express';
 import http from 'http';
 import { Server, Socket } from 'socket.io';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import cookieParser from 'cookie-parser';
+
 import rentalRoutes from './routes/rentalRoutes';
 import clientRoutes from './routes/clientRoutes';
 import vehicleRoutes from './routes/vehicleRoutes';
 import securityRoutes from './routes/securityRoutes';
 import systemRoutes, { getSystemHealth } from './routes/systemRoutes';
 import tripRoutes from './routes/tripRoutes';
+import authRoutes from './routes/authRoutes';
+
 import { processTelemetryUpdate } from './services/telemetryService';
 import { TelemetryPayload } from './types/telemetry';
+import { AuthService } from './services/authService';
 import {
   securityHeadersMiddleware,
-  wafThreatInterceptor,
+  createRateLimiter,
+  errorHandlerMiddleware,
 } from './middlewares/securityMiddleware';
 
 dotenv.config();
 
-// Re-export interface for module consumers
 export { TelemetryPayload };
 
 const app: Express = express();
 const server: http.Server = http.createServer(app);
 
-// Initialize Socket.io with permissive CORS for real-time frontend consumers
+app.disable('x-powered-by');
+
+const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
+
+const corsOptions: cors.CorsOptions = {
+  origin: [FRONTEND_URL, 'http://localhost:5173', 'http://127.0.0.1:5173'],
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-Requested-With'],
+};
+
+// Initialize Socket.io with explicit CORS matching HTTP configuration
 const io: Server = new Server(server, {
   cors: {
-    origin: '*',
+    origin: [FRONTEND_URL, 'http://localhost:5173', 'http://127.0.0.1:5173'],
+    credentials: true,
     methods: ['GET', 'POST'],
   },
 });
 
-// Enterprise Security Middlewares
+// Global Security & Body Parsers
 app.use(securityHeadersMiddleware);
-app.use(cors());
-app.use(express.json());
-app.use(wafThreatInterceptor);
+app.use(cors(corsOptions));
+app.use(cookieParser());
+app.use(express.json({ limit: '32kb' }));
 
-// Health Check Endpoint
+// Rate limiters
+const loginLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 10,
+  message: 'Demasiados intentos de acceso. Por seguridad, espere 1 minuto.',
+});
+
+// Health check endpoint
 app.get('/health', (_req: Request, res: Response): void => {
   res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
 // REST API Routes
+app.use('/api/auth/login', loginLimiter);
+app.use('/api/auth', authRoutes);
 app.use('/api/rentals', rentalRoutes);
 app.use('/api/clients', clientRoutes);
 app.use('/api/vehicles', vehicleRoutes);
@@ -58,46 +77,56 @@ app.use('/api/security', securityRoutes);
 app.use('/api/system', systemRoutes);
 app.use('/api/trips', tripRoutes);
 
-// Real-Time WebSocket Telemetry Gateway
-io.on('connection', (socket: Socket): void => {
-  console.log(`[Socket.io] Client connected: ${socket.id}`);
+// Global Error Handler
+app.use(errorHandlerMiddleware);
 
-  // Send initial health snapshot immediately to newly connected client
-  getSystemHealth().then((health) => {
-    socket.emit('services_status_update', health);
-  }).catch(() => {});
+// WebSocket Telemetry Gateway
+io.on('connection', (socket: Socket): void => {
+  console.log(`[Socket.io] Cliente conectado: ${socket.id}`);
+
+  // Send initial health snapshot immediately
+  getSystemHealth()
+    .then((health) => {
+      socket.emit('services_status_update', health);
+    })
+    .catch(() => {});
 
   // Listen for vehicle telemetry packets
-  socket.on('telemetry_update', (data: TelemetryPayload): void => {
-    // Broadcast immediately to all connected frontend clients
-    io.emit('map_update', data);
-
-    // Asynchronously validate and persist in database without blocking WebSocket pipeline
-    processTelemetryUpdate(data).catch((err: unknown) => {
-      console.error('[Socket.io] Error persisting telemetry update:', err);
-    });
+  socket.on('telemetry_update', async (data: TelemetryPayload): Promise<void> => {
+    // Validate and persist FIRST before broadcasting to prevent spoofing
+    const saved = await processTelemetryUpdate(data);
+    if (saved) {
+      io.emit('map_update', data);
+    }
   });
 
   socket.on('disconnect', (reason: string): void => {
-    console.log(`[Socket.io] Client disconnected: ${socket.id} (${reason})`);
+    console.log(`[Socket.io] Cliente desconectado: ${socket.id} (${reason})`);
   });
 });
 
-// Periodic system service health broadcast via WebSocket (every 2 seconds)
+// Periodic system health broadcast (only if clients are connected)
 setInterval(async () => {
-  try {
-    const health = await getSystemHealth();
-    io.emit('services_status_update', health);
-  } catch {
-    // Suppress background health check errors
+  if (io.engine.clientsCount > 0) {
+    try {
+      const health = await getSystemHealth();
+      io.emit('services_status_update', health);
+    } catch {
+      // Suppress background health check errors
+    }
   }
-}, 2000);
+}, 5000);
 
 const PORT: number = Number(process.env.PORT) || 4000;
 
-server.listen(PORT, (): void => {
+server.listen(PORT, async (): Promise<void> => {
   console.log(`[Server] Backend listening on http://localhost:${PORT}`);
-  console.log(`[Server] WebSocket gateway active on port ${PORT}`);
+  console.log(`[Server] PostgreSQL connection active.`);
+  try {
+    await AuthService.seedDefaultAdmin();
+  } catch (err) {
+    console.error('[Server] Error seeding default admin:', err);
+  }
 });
 
 export { app, server, io };

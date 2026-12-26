@@ -1,0 +1,55 @@
+{
+  "algorithm": "KMeans",
+  "n_clusters": 3,
+  "features": [
+    "max_speed",
+    "avg_speed",
+    "hard_braking_events",
+    "sudden_accelerations"
+  ],
+  "sample_count": 5000,
+  "metrics": {
+    "silhouette_score": 0.4884,
+    "davies_bouldin_index": 0.8352,
+    "calinski_harabasz_score": 7888.31
+  },
+  "centroids": {
+    "unscaled": {
+      "low_risk": [
+        72.63922621397552,
+        39.991527832609556,
+        0.7879984208448421,
+        0.4938807737860196
+      ],
+      "medium_risk": [
+        95.35352193995381,
+        55.23927829099307,
+        3.69284064665127,
+        2.815242494226329
+      ],
+      "high_risk": [
+        122.6647619047619,
+        69.93307482993197,
+        8.088435374149658,
+        6.502040816326529
+      ]
+    }
+  },
+  "deterministic_mapping": {
+    "2": {
+      "risk_id": 2,
+      "level": "LOW",
+      "label": "Riesgo Bajo"
+    },
+    "0": {
+      "risk_id": 0,
+      "level": "MEDIUM",
+      "label": "Riesgo Medio"
+    },
+    "1": {
+      "risk_id": 1,
+      "level": "HIGH",
+      "label": "Riesgo Alto"
+    }
+  }
+}

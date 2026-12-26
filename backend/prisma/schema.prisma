@@ -1,92 +1,154 @@
-// Prisma Schema for GPS Tracking & Telemetry System
+// Prisma Schema for FleetTrack GPS Tracking, Telemetry & Security Platform
+// PostgreSQL Database Provider
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
+model Operator {
+  id            String     @id @default(uuid())
+  email         String     @unique
+  password_hash String
+  full_name     String
+  role          String     @default("OPERATOR") // 'ADMIN', 'OPERATOR'
+  is_active     Boolean    @default(true)
+  created_at    DateTime   @default(now())
+  updated_at    DateTime   @updatedAt
+
+  sessions      Session[]
+  audit_logs    AuditLog[]
+
+  @@map("operators")
+}
+
+model Session {
+  id          String    @id @default(uuid())
+  operator_id String
+  token_hash  String    @unique
+  expires_at  DateTime
+  revoked_at  DateTime?
+  created_at  DateTime  @default(now())
+
+  operator    Operator  @relation(fields: [operator_id], references: [id], onDelete: Cascade)
+
+  @@index([operator_id, expires_at])
+  @@map("sessions")
+}
+
+model AuditLog {
+  id          String    @id @default(uuid())
+  operator_id String?
+  action      String
+  resource    String
+  resource_id String?
+  details     String?
+  ip_address  String?
+  created_at  DateTime  @default(now())
+
+  operator    Operator? @relation(fields: [operator_id], references: [id], onDelete: SetNull)
+
+  @@index([action, created_at])
+  @@index([resource, resource_id])
+  @@map("audit_logs")
+}
+
 model Client {
-  id          String   @id @default(uuid())
-  national_id String   @unique
+  id          String    @id @default(uuid())
+  national_id String    @unique
   first_name  String
   last_name   String
   phone       String
-  is_active   Boolean  @default(true)
-  created_at  DateTime @default(now())
+  is_active   Boolean   @default(true)
+  created_at  DateTime  @default(now())
+  updated_at  DateTime  @default(now()) @updatedAt
+  deleted_at  DateTime?
 
-  rentals Rental[]
+  rentals     Rental[]
 
+  @@index([is_active])
   @@map("clients")
 }
 
 model Vehicle {
-  id            String   @id @default(uuid())
-  license_plate String   @unique
+  id            String    @id @default(uuid())
+  license_plate String    @unique
   brand         String
   model         String
   year          Int?
   fuel_type     String?
-  status        String   @default("AVAILABLE")
-  is_active     Boolean  @default(true)
-  created_at    DateTime @default(now())
+  status        String    @default("AVAILABLE") // 'AVAILABLE', 'RENTED', 'MAINTENANCE'
+  is_active     Boolean   @default(true)
+  created_at    DateTime  @default(now())
+  updated_at    DateTime  @default(now()) @updatedAt
+  deleted_at    DateTime?
 
-  rentals Rental[]
+  rentals       Rental[]
 
+  @@index([status, is_active])
   @@map("vehicles")
 }
 
 model Rental {
-  id          String    @id @default(uuid())
-  client_id   String
-  vehicle_id  String
-  start_time  DateTime  @default(now())
-  end_time    DateTime?
-  status      String    @default("ACTIVE")
-  risk_score  Float?
+  id           String    @id @default(uuid())
+  client_id    String
+  vehicle_id   String
+  start_time   DateTime  @default(now())
+  end_time     DateTime?
+  status       String    @default("ACTIVE") // 'ACTIVE', 'COMPLETED', 'CANCELLED'
+  risk_cluster Int?      // 0: Medio, 1: Alto, 2: Bajo (KMeans)
+  risk_level   String?   // 'LOW', 'MEDIUM', 'HIGH'
+  risk_score   Float?    // 0.0 - 100.0 score ponderado monotónico
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @default(now()) @updatedAt
 
-  client      Client    @relation(fields: [client_id], references: [id])
-  vehicle     Vehicle   @relation(fields: [vehicle_id], references: [id])
-  trips       Trip[]
+  client       Client    @relation(fields: [client_id], references: [id])
+  vehicle      Vehicle   @relation(fields: [vehicle_id], references: [id])
+  trips        Trip[]
 
-  @@index([status, vehicle_id])
+  @@index([client_id, status])
+  @@index([vehicle_id, status])
+  @@index([status])
   @@map("rentals")
 }
 
 model Trip {
-  id          String    @id @default(uuid())
+  id          String      @id @default(uuid())
   rental_id   String
-  start_time  DateTime  @default(now())
+  start_time  DateTime    @default(now())
   end_time    DateTime?
-  status      String    @default("ACTIVE") // ACTIVE, COMPLETED
+  status      String      @default("ACTIVE") // 'ACTIVE', 'COMPLETED'
   origin_lat  Float?
   origin_lng  Float?
   dest_lat    Float?
   dest_lng    Float?
+  created_at  DateTime    @default(now())
+  updated_at  DateTime    @default(now()) @updatedAt
 
   rental      Rental      @relation(fields: [rental_id], references: [id])
   telemetries Telemetry[]
 
-  @@index([rental_id])
+  @@index([rental_id, status])
   @@map("trips")
 }
 
 model Telemetry {
-  id           String   @id @default(uuid())
+  id           String    @id @default(uuid())
   trip_id      String
   latitude     Float
   longitude    Float
   altitude     Float
   speed        Float
   acceleration Float
-  timestamp    DateTime @default(now())
+  timestamp    DateTime  @default(now())
 
-  trip Trip @relation(fields: [trip_id], references: [id], onDelete: Cascade)
+  trip         Trip      @relation(fields: [trip_id], references: [id], onDelete: Cascade)
 
-  @@index([trip_id])
+  @@index([trip_id, timestamp(sort: Desc)])
   @@index([timestamp])
   @@map("telemetries")
 }

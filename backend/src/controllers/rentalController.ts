@@ -1,66 +1,28 @@
-/**
- * Rental Controller
- * 
- * @author Backend Engineering Team
- * @description HTTP controllers for managing rental lifecycle, checkout, and finalization,
- * with mandatory AI risk suspension validation.
- */
-
 import { Request, Response } from 'express';
-import { prisma } from '../config/database';
+import { z } from 'zod';
+import prisma from '../config/database';
 import { completeRental, checkClientEligibility } from '../services/rentalService';
 
-interface StartRentalDTO {
-  client_id: string;
-  vehicle_id: string;
-}
+const startRentalSchema = z.object({
+  client_id: z.string().uuid('ID de cliente inválido'),
+  vehicle_id: z.string().uuid('ID de vehículo inválido'),
+});
 
-/**
- * Initiates a new rental session for a client and vehicle.
- * Enforces automated security policy:
- * - Rejects with 403 if client has >= 1 High Risk trip or >= 2 Medium Risk trips.
- * 
- * @param req - Express Request containing client_id and vehicle_id in body.
- * @param res - Express Response.
- */
 export const startRental = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { client_id, vehicle_id } = req.body as StartRentalDTO;
-
-    if (!client_id || !vehicle_id) {
+    const parsed = startRentalSchema.safeParse(req.body);
+    if (!parsed.success) {
       res.status(400).json({
         success: false,
-        error: 'client_id and vehicle_id are required fields.',
+        error: 'VALIDATION_ERROR',
+        details: parsed.error.issues.map((i) => i.message),
       });
       return;
     }
 
-    // 1. Verify Client existence and active status
-    const client = await prisma.client.findUnique({
-      where: { id: client_id },
-    });
+    const { client_id, vehicle_id } = parsed.data;
 
-    if (!client || !client.is_active) {
-      res.status(404).json({
-        success: false,
-        error: `El conductor solicitado no existe o ha sido dado de baja del sistema.`,
-      });
-      return;
-    }
-
-    // Ensure driver doesn't already have an active ongoing rental
-    const activeDriverRental = await prisma.rental.findFirst({
-      where: { client_id, status: 'ACTIVE' },
-    });
-    if (activeDriverRental) {
-      res.status(409).json({
-        success: false,
-        error: `El conductor ${client.first_name} ${client.last_name} ya tiene un vehículo en ruta activa. Debe finalizar el alquiler anterior antes de aperturar uno nuevo.`,
-      });
-      return;
-    }
-
-    // 2. Validate Client Eligibility with AI Security Policy (Blocks High Risk or repeated Medium Risk)
+    // 1. Validate Client Eligibility with AI Security Policy (Blocks High Risk or repeated Medium Risk)
     const eligibility = await checkClientEligibility(client_id);
     if (!eligibility.eligible) {
       res.status(403).json({
@@ -75,46 +37,36 @@ export const startRental = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    // 3. Verify Vehicle status and availability
-    const vehicle = await prisma.vehicle.findUnique({
-      where: { id: vehicle_id },
-    });
-
-    if (!vehicle || !vehicle.is_active) {
-      res.status(404).json({
-        success: false,
-        error: `El vehículo solicitado no existe o ha sido retirado de la flota.`,
-      });
-      return;
-    }
-
-    if (vehicle.status !== 'AVAILABLE') {
-      res.status(409).json({
-        success: false,
-        error: `El vehículo ${vehicle.license_plate} no está disponible (Estado actual: ${vehicle.status}).`,
-      });
-      return;
-    }
-
-    // Ensure vehicle does not have any conflicting active rental
-    const activeVehicleRental = await prisma.rental.findFirst({
-      where: { vehicle_id, status: 'ACTIVE' },
-    });
-    if (activeVehicleRental) {
-      res.status(409).json({
-        success: false,
-        error: `El vehículo ${vehicle.license_plate} ya se encuentra asignado a una ruta activa.`,
-      });
-      return;
-    }
-
-    // 4. Create Active Rental in Transaction
+    // 2. Atomic Transaction: Check and reserve in one isolated step
     const rental = await prisma.$transaction(async (tx) => {
-      await tx.vehicle.update({
-        where: { id: vehicle_id },
+      // Ensure client is active and doesn't have an ongoing active rental
+      const client = await tx.client.findUnique({
+        where: { id: client_id },
+      });
+
+      if (!client || !client.is_active) {
+        throw new Error('CLIENT_NOT_AVAILABLE');
+      }
+
+      const activeDriverRental = await tx.rental.findFirst({
+        where: { client_id, status: 'ACTIVE' },
+      });
+
+      if (activeDriverRental) {
+        throw new Error('CLIENT_ALREADY_HAS_ACTIVE_RENTAL');
+      }
+
+      // Atomically update vehicle status ONLY if currently AVAILABLE
+      const updateVehicleResult = await tx.vehicle.updateMany({
+        where: { id: vehicle_id, status: 'AVAILABLE', is_active: true },
         data: { status: 'RENTED' },
       });
 
+      if (updateVehicleResult.count === 0) {
+        throw new Error('VEHICLE_NOT_AVAILABLE');
+      }
+
+      // Create Active Rental
       return await tx.rental.create({
         data: {
           client_id,
@@ -133,21 +85,40 @@ export const startRental = async (req: Request, res: Response): Promise<void> =>
       data: rental,
     });
   } catch (error: unknown) {
-    const errorMessage = error instanceof Error ? error.message : 'Internal server error';
-    console.error(`[RentalController] Error starting rental: ${errorMessage}`);
+    const errCode = error instanceof Error ? error.message : 'UNKNOWN';
+
+    if (errCode === 'CLIENT_NOT_AVAILABLE') {
+      res.status(404).json({
+        success: false,
+        error: 'El conductor solicitado no existe o ha sido dado de baja del sistema.',
+      });
+      return;
+    }
+
+    if (errCode === 'CLIENT_ALREADY_HAS_ACTIVE_RENTAL') {
+      res.status(409).json({
+        success: false,
+        error: 'El conductor ya tiene un vehículo en ruta activa. Finalice el contrato previo antes de aperturar uno nuevo.',
+      });
+      return;
+    }
+
+    if (errCode === 'VEHICLE_NOT_AVAILABLE') {
+      res.status(409).json({
+        success: false,
+        error: 'El vehículo seleccionado no se encuentra disponible para alquiler en este momento.',
+      });
+      return;
+    }
+
+    console.error(`[RentalController] Error starting rental:`, error);
     res.status(500).json({
       success: false,
-      error: 'Failed to start rental session.',
+      error: 'Error interno al iniciar el contrato de alquiler.',
     });
   }
 };
 
-/**
- * Finalizes an active rental, aggregates trip metrics, and computes risk score via ML.
- * 
- * @param req - Express Request containing rental id in params.
- * @param res - Express Response.
- */
 export const endRental = async (req: Request, res: Response): Promise<void> => {
   try {
     const rawId = req.params.id;
@@ -156,7 +127,7 @@ export const endRental = async (req: Request, res: Response): Promise<void> => {
     if (!rentalId || typeof rentalId !== 'string') {
       res.status(400).json({
         success: false,
-        error: 'Rental ID parameter is required.',
+        error: 'Parámetro ID de contrato requerido.',
       });
       return;
     }
@@ -173,30 +144,26 @@ export const endRental = async (req: Request, res: Response): Promise<void> => {
       },
     });
   } catch (error: unknown) {
-    const errorMessage = error instanceof Error ? error.message : 'Internal server error';
-    console.error(`[RentalController] Error ending rental: ${errorMessage}`);
+    const errorMessage = error instanceof Error ? error.message : 'Internal error';
+    console.error(`[RentalController] Error ending rental:`, errorMessage);
 
-    if (errorMessage.includes('not found')) {
+    if (errorMessage.includes('no encontrado') || errorMessage.includes('not found')) {
       res.status(404).json({ success: false, error: errorMessage });
       return;
     }
 
-    if (errorMessage.includes('already finalized')) {
+    if (errorMessage.includes('ya ha sido finalizado') || errorMessage.includes('already finalized')) {
       res.status(409).json({ success: false, error: errorMessage });
       return;
     }
 
     res.status(500).json({
       success: false,
-      error: 'Failed to complete rental session.',
+      error: 'Error al finalizar el contrato de alquiler.',
     });
   }
 };
 
-/**
- * GET /api/rentals/active
- * Retrieves all currently active rental contracts with driver, vehicle, and last telemetry.
- */
 export const getActiveRentals = async (_req: Request, res: Response): Promise<void> => {
   try {
     const activeRentals = await prisma.rental.findMany({
@@ -223,7 +190,7 @@ export const getActiveRentals = async (_req: Request, res: Response): Promise<vo
       data: activeRentals,
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Error fetching active rentals';
-    res.status(500).json({ success: false, error: message });
+    console.error(`[RentalController] Error fetching active rentals:`, error);
+    res.status(500).json({ success: false, error: 'Error al obtener contratos activos.' });
   }
 };

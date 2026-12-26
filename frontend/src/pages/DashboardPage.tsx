@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { LiveTrackingModal, ActiveRentalItem } from '../components/LiveTrackingModal';
 import NewRentalModal, { DriverOption, VehicleOption } from '../components/modals/NewRentalModal';
-import { socket, TelemetryPayload } from '../services/socketService';
+import { socket } from '../services/socketService';
 import {
   Rental,
   fetchActiveRentalsApi,

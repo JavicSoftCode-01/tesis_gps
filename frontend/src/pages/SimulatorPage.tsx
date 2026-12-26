@@ -366,6 +366,11 @@ export const SimulatorPage: React.FC = () => {
               </div>
             </div>
 
+            {/* Legal OpenStreetMap Attribution Overlay */}
+            <div className="absolute bottom-2 right-2 bg-white/80 backdrop-blur-xs px-2 py-0.5 rounded text-[10px] text-slate-600 z-20 pointer-events-auto border border-slate-200">
+              © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline hover:text-blue-600">OpenStreetMap</a> contributors
+            </div>
+
             {/* Vehicle Beacon & Pin at Center */}
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none flex flex-col items-center">
               <div className="relative flex items-center justify-center">

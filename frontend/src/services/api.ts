@@ -1,26 +1,43 @@
 import axios from 'axios';
-import { getOrFetchCsrfToken } from '../security/payloadCrypto';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
 
+let memoryCsrfToken: string | null = null;
+
+export const setGlobalCsrfToken = (token: string | null) => {
+  memoryCsrfToken = token;
+};
+
+export const getGlobalCsrfToken = (): string | null => {
+  return memoryCsrfToken;
+};
+
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-// Automatic Anti-CSRF Token attachment for all mutation requests (POST, PUT, DELETE)
-apiClient.interceptors.request.use(async (config) => {
+// Automatic Anti-CSRF Token attachment for mutation requests (POST, PUT, DELETE, PATCH)
+apiClient.interceptors.request.use((config) => {
   const method = config.method?.toUpperCase();
   if (method && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
-    const csrfToken = await getOrFetchCsrfToken();
-    if (csrfToken) {
-      config.headers['X-CSRF-Token'] = csrfToken;
+    if (memoryCsrfToken) {
+      config.headers['X-CSRF-Token'] = memoryCsrfToken;
     }
   }
   return config;
 });
+
+export interface Operator {
+  id: string;
+  email: string;
+  full_name: string;
+  role: 'ADMIN' | 'OPERATOR';
+  is_active: boolean;
+}
 
 export interface Client {
   id: string;
@@ -28,7 +45,9 @@ export interface Client {
   first_name: string;
   last_name: string;
   phone: string;
+  is_active?: boolean;
   created_at?: string;
+  rentals?: Rental[];
 }
 
 export interface Vehicle {
@@ -49,7 +68,9 @@ export interface Rental {
   vehicle_id: string;
   start_time: string;
   end_time?: string | null;
-  status: 'ACTIVE' | 'COMPLETED';
+  status: 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+  risk_cluster?: number | null;
+  risk_level?: 'LOW' | 'MEDIUM' | 'HIGH' | null;
   risk_score?: number | null;
   client?: Client;
   vehicle?: Vehicle;
@@ -68,6 +89,37 @@ export interface ServicesStatus {
   database: boolean;
 }
 
+// Authentication APIs
+export const loginApi = async (credentials: { email: string; password: string }) => {
+  const { data } = await apiClient.post<{
+    message: string;
+    operator: Operator;
+    csrfToken: string;
+  }>('/auth/login', credentials);
+  if (data.csrfToken) {
+    setGlobalCsrfToken(data.csrfToken);
+  }
+  return data;
+};
+
+export const logoutApi = async () => {
+  const { data } = await apiClient.post('/auth/logout');
+  setGlobalCsrfToken(null);
+  return data;
+};
+
+export const fetchCurrentUserApi = async () => {
+  const { data } = await apiClient.get<{
+    operator: Operator;
+    csrfToken: string;
+  }>('/auth/me');
+  if (data.csrfToken) {
+    setGlobalCsrfToken(data.csrfToken);
+  }
+  return data;
+};
+
+// System Health
 export const fetchServicesStatusApi = async (): Promise<ServicesStatus> => {
   const { data } = await apiClient.get<{ success: boolean; services: ServicesStatus }>(
     `/system/services-status?_t=${Date.now()}`
@@ -124,7 +176,7 @@ export const createClientApi = async (clientData: {
 
 export const updateClientApi = async (
   id: string,
-  clientData: { first_name?: string; last_name?: string; phone?: string }
+  clientData: { first_name?: string; last_name?: string; phone?: string; is_active?: boolean }
 ): Promise<Client> => {
   const { data } = await apiClient.put<{ success: boolean; data: Client }>(`/clients/${id}`, clientData);
   return data.data;

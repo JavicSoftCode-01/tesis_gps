@@ -138,46 +138,50 @@ Emite la información para control de gestión y auditoría:
 
 ---
 
-## 4. Artículos Científicos de Referencia (Estado del Arte)
+## 4. Fundamentación Teórica y Estado del Arte
 
-Para sustentar el diseño arquitectónico y la selección algorítmica de FleetTrack GPS, se analizaron tres investigaciones científicas contemporáneas:
+Para sustentar el diseño arquitectónico y la selección algorítmica de FleetTrack GPS, se analizaron los fundamentos teóricos y metodológicos contemporáneos en telemática y aprendizaje automático:
 
-### 4.1 Aprendizaje No Supervisado para Clasificación Conductual en Telemetría Vehicular
-- **Referencia**: Sun, Z., Wang, Y., & Chen, X. (2023). *Unsupervised Machine Learning for Driving Behavior Profiling and Anomaly Detection in High-Frequency Commercial Fleet Telematics*. IEEE Transactions on Intelligent Transportation Systems, 24(8), 8412–8425.
-- **Aporte al Proyecto**: El estudio demuestra que el algoritmo K-Means, precedido por una normalización Z-score (`StandardScaler`), es significativamente superior a métodos supervisados en flotas comerciales debido a la inexistencia de datos etiquetados a priori. Validó que el número de clusters $k=3$ es óptimo según el método del codo (Elbow Method) y el coeficiente de Silhouette ($s=0.68$), diferenciando claramente perfiles de conducción defensiva, estándar y temeraria.
+### 4.1 Aprendizaje No Supervisado para Clasificación Conductual en Telemetría
+- **Fundamento Metodológico**: El agrupamiento no supervisado mediante K-Means ($k=3$) precedido por estandarización Z-score (`StandardScaler`) permite descubrir patrones de conducción sin requerir etiquetado manual previo de conductores. La partición agrupa los perfiles en tres categorías naturales (Defensivo / Prudente, Estándar / Moderado y Temerario / Alto Riesgo).
+- **Métricas Científicas Evaluadas**: Sobre el conjunto de telemetría calibrado (5,000 registros), el modelo entrenado alcanza un **Coeficiente de Silueta de $s = 0.4884$**, un **Índice de Davies-Bouldin de $0.8352$** y un **Score de Calinski-Harabasz de $7,888.31$**, con centroides ordenados determinísticamente por severidad física ponderada para garantizar estabilidad estricta en la inferencia.
 
-### 4.2 Algoritmo de Dijkstra para Determinación de Rutas Óptimas en Redes Viales Urbanas
-- **Referencia**: Al-Kharusi, H., & Miller, J. (2022). *Comparative Analysis of Shortest Path Finding Algorithms in Urban Traffic Networks: Dijkstra vs. Heuristic Approaches*. Journal of Transportation Technologies, 12(3), 345–361.
-- **Aporte al Proyecto**: Esta investigación evalúa la exactitud matemática y la estabilidad computacional del algoritmo de Dijkstra ($O((V + E) \log V)$) frente a heurísticas como A*. Concluye que para grafos urbanos con restricciones de sentido vial y pesos estáticos de distancia ortodrómica, Dijkstra garantiza la ruta global óptima sin anomalías de convergencia, fundamentando la lógica de navegación implementada en el simulador de FleetTrack.
+### 4.2 Cartografía Digital y Ruteo Vial Georreferenciado
+- **Fundamento Metodológico**: La proyección cartográfica utiliza la proyección cilíndrica conforme de Web Mercator (EPSG:3857) sobre mosaicos de OpenStreetMap (OSM) bajo cumplimiento de su política de uso de teselas con atribución legal (`© OpenStreetMap contributors`). El ruteo de trayectorias y cálculo de waypoints viales se fundamenta en el motor de enrutamiento OSRM (*Open Source Routing Machine*), resolviendo trayectorias viales reales sobre la red vial urbana de Milagro, Guayas, Ecuador.
 
-### 4.3 Arquitecturas Distribuidas de Telemetría IoT con WebSockets y Microservicios
-- **Referencia**: Varghese, B., & Ferguson, D. (2024). *Low-Latency Bidirectional IoT Communication Protocols: WebSockets and MQTT in Real-Time Fleet Telematics Architectures*. ACM Transactions on Internet of Things, 5(2), 112–129.
-- **Aporte al Proyecto**: Analiza el consumo de ancho de banda y la sobrecarga de cabeceras HTTP frente a túneles WebSocket full-duplex persistentes. Demuestra que para frecuencias de transmisión de telemetría de $0.5\text{ Hz}$ (un paquete cada 2 segundos), Socket.IO reduce la latencia en un 78% frente a sondeos REST (`polling`), posibilitando la actualización fluida del mapa y el procesamiento concurrente sin degradación del servidor.
+### 4.3 Arquitecturas Distribuidas de Telemetría IoT en Tiempo Real
+- **Fundamento Metodológico**: La ingesta de paquetes cinemáticos de alta frecuencia ($0.5\text{ Hz}$, 1 paquete cada 2 segundos) se canaliza mediante WebSockets bidireccionales con Socket.IO v4, validando previamente la pertenencia a contratos activos antes de la retransmisión para evitar spoofing, mientras la persistencia relacional transaccional se garantiza sobre **PostgreSQL** mediante Prisma ORM.
 
 ---
 
-## 5. Tecnologías a Considerar
+## 5. Tecnologías Utilizadas
 
-Para el diseño, desarrollo e implementación de la plataforma distribuida **FleetTrack GPS**, se seleccionaron tecnologías de vanguardia que garantizan alto rendimiento, tipado estricto, comunicación bidireccional en tiempo real y capacidad de procesamiento matemático avanzado:
+Para el diseño, desarrollo e implementación de la plataforma distribuida **FleetTrack GPS**, se seleccionaron tecnologías de vanguardia que garantizan alto rendimiento, tipado estricto, comunicación bidireccional en tiempo real y persistencia relacional robusta:
 
 ### 5.1 Capa de Presentación (Frontend)
 
 | Tecnología | Versión | Propósito Técnico | Justificación de Selección |
 |---|---|---|---|
-| **React** | 19.2.8 | Framework reactivo de interfaz | Renderizado eficiente basado en Virtual DOM y arquitectura de componentes reutilizables. |
-| **TypeScript** | 7.0.2 | Lenguaje de tipado estático | Garantiza contratos estrictos en interfaces de telemetría y previene errores en tiempo de compilación. |
-| **Vite** | 8.2.2 | Build tool y bundler | Tiempo de compilación instantáneo mediante ESM nativo y Hot Module Replacement (HMR) ultrarrápido. |
-| **Tailwind CSS** | 4.3.3 | Framework de diseño utilitario | Control preciso de diseño moderno (Glassmorphism, dark palettes) con footprint CSS mínimo. |
-| **React Router DOM** | 7.18.3 | Enrutamiento SPA | Navegación desacoplada con soporte para rutas efímeras y tokens criptográficos de protección. |
-| **@react-google-maps/api** | 2.20.8 | Cartografía interactiva | Proyección georreferenciada de trayectorias, polilíneas dinámicas, waypoints y cálculo de rumbos. |
-| **Socket.IO Client** | 4.8.3 | Cliente WebSocket | Comunicación full-duplex de baja latencia con reconexión automática y multiplexación por canales. |
-| **Axios** | 1.20.0 | Cliente HTTP | Interceptores automáticos para inyección de tokens Anti-CSRF y descifrado de payloads seguros. |
-| **Lucide React** | 1.39.0 | Iconografía vectorial SVG | Iconos ergonómicos y consistentes con renderizado liviano sin dependencias externas pesadas. |
+| **React** | 19.2.8 | Framework reactivo de interfaz | Renderizado eficiente basado en Virtual DOM y arquitectura de componentes desacoplados. |
+| **TypeScript** | 7.0.2 | Lenguaje de tipado estático | Garantiza contratos estrictos en interfaces de telemetría y previene errores en compilación. |
+| **Vite** | 8.2.2 | Build tool y bundler | Tiempo de compilación instantáneo mediante ESM nativo y Hot Module Replacement (HMR). |
+| **Tailwind CSS** | 4.3.3 | Framework de diseño utilitario | Control preciso de diseño moderno, sistema de 5 colores semánticos y responsividad móvil. |
+| **React Router DOM** | 7.18.3 | Enrutamiento SPA | Navegación desacoplada protegida por Guard de autenticación de operadores. |
+| **OpenStreetMap & OSRM** | API Legal | Cartografía interactiva | Proyección georreferenciada Web Mercator con atribución legal y ruteo vial real. |
+| **Socket.IO Client** | 4.8.3 | Cliente WebSocket | Comunicación full-duplex de baja latencia para transmisión telemática en tiempo real. |
+| **Axios** | 1.20.0 | Cliente HTTP | Interceptores automáticos con credenciales de sesión `HttpOnly` y tokens Anti-CSRF. |
+| **Lucide React** | 1.39.0 | Iconografía vectorial SVG | Iconos ergonómicos y consistentes con renderizado liviano sin dependencias externas. |
 
 ### 5.2 Capa de Negocio y Gateway Telemático (Backend)
 
 | Tecnología | Versión | Propósito Técnico | Justificación de Selección |
 |---|---|---|---|
+| **Node.js & Express** | 5.2.1 | API REST y Middleware Gateway | Framework de servidor web para routing, validación de schemas con Zod y rate-limiting. |
+| **PostgreSQL** | 18 | Base de datos relacional | RDBMS transaccional robusto para almacenamiento de operadores, auditoría y telemetría. |
+| **Prisma ORM** | 6.19.3 | Capa de Acceso a Datos (DAL) | Migraciones declarativas, transacciones atómicas y queries parametrizadas seguras. |
+| **Argon2id** | @node-rs/argon2 | Hashing de credenciales | Algoritmo ganador de la PHC para protección segura de contraseñas de operadores. |
+| **Socket.IO** | 4.8.3 | Servidor WebSocket | Gateway de telemetría en tiempo real con validación previa contra spoofing vehicular. |
+| **Zod** | 3.24.x | Validación autoritativa en runtime | Schemas estrictos para validación de DTOs, cédula ecuatoriana y placas ANT. |
 | **Node.js** | LTS | Entorno de ejecución servidor | Modelo asíncrono no bloqueante basado en eventos, óptimo para I/O intensivo de telemetría GPS. |
 | **Express** | 5.2.1 | Framework HTTP REST | Middleware pipeline flexible para seguridad perimetral (WAF, headers HSTS) y controllers REST. |
 | **TypeScript** | 7.0.2 | Lenguaje servidor | Coherencia de tipos de extremo a extremo (E2E) compartida con la capa de presentación. |

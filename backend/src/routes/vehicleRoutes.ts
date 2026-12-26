@@ -1,10 +1,3 @@
-/**
- * Vehicle Routes
- * 
- * @author Backend Engineering Team
- * @description REST API routes for vehicle inventory management.
- */
-
 import { Router } from 'express';
 import {
   getVehicles,
@@ -12,19 +5,13 @@ import {
   updateVehicle,
   deleteVehicle,
 } from '../controllers/vehicleController';
+import { requireAuth, requireCsrf, requireAdmin } from '../middlewares/authMiddleware';
 
 const router = Router();
 
-// GET /api/vehicles - List all vehicles
-router.get('/', getVehicles);
-
-// POST /api/vehicles - Create a vehicle
-router.post('/', createVehicle);
-
-// PUT /api/vehicles/:id - Update vehicle details
-router.put('/:id', updateVehicle);
-
-// DELETE /api/vehicles/:id - Retire a vehicle
-router.delete('/:id', deleteVehicle);
+router.get('/', requireAuth, getVehicles);
+router.post('/', requireAuth, requireCsrf, createVehicle);
+router.put('/:id', requireAuth, requireCsrf, updateVehicle);
+router.delete('/:id', requireAuth, requireCsrf, requireAdmin, deleteVehicle);
 
 export default router;

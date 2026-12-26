@@ -6,55 +6,38 @@ import VehiclesPage from './pages/VehiclesPage';
 import ClientsPage from './pages/ClientsPage';
 import SimulatorPage from './pages/SimulatorPage';
 import ReportsPage from './pages/ReportsPage';
+import { LoginPage } from './pages/LoginPage';
 import { ToastProvider } from './context/ToastContext';
-import { SecurityProvider, useSecurity } from './context/SecurityContext';
+import { AuthProvider } from './context/AuthContext';
 import { ServicesProvider } from './context/ServicesContext';
 import SecurityRouteGuard from './security/SecurityRouteGuard';
-
-const AppRoutes: React.FC = () => {
-  const { tokens } = useSecurity();
-
-  if (!tokens) return null;
-
-  return (
-    <Routes>
-      {/* Global Security & WAF URL Threat Guard */}
-      <Route element={<SecurityRouteGuard />}>
-        <Route path="/" element={<MainLayout />}>
-          {/* Root redirect to dynamic 256-character secured dashboard */}
-          <Route
-            index
-            element={<Navigate to={`/v/${tokens.DASHBOARD}`} replace />}
-          />
-
-          {/* Dynamic Cryptographic Routes (256 characters) */}
-          <Route path={`v/${tokens.DASHBOARD}`} element={<DashboardPage />} />
-          <Route path={`v/${tokens.SIMULATOR}`} element={<SimulatorPage />} />
-          <Route path={`v/${tokens.VEHICLES}`} element={<VehiclesPage />} />
-          <Route path={`v/${tokens.CLIENTS}`} element={<ClientsPage />} />
-          <Route path={`v/${tokens.REPORTS}`} element={<ReportsPage />} />
-
-          {/* Wildcard fallback */}
-          <Route
-            path="*"
-            element={<Navigate to={`/v/${tokens.DASHBOARD}`} replace />}
-          />
-        </Route>
-      </Route>
-    </Routes>
-  );
-};
 
 export const App: React.FC = () => {
   return (
     <ToastProvider>
-      <SecurityProvider>
+      <AuthProvider>
         <ServicesProvider>
           <BrowserRouter>
-            <AppRoutes />
+            <Routes>
+              {/* Public Authentication Route */}
+              <Route path="/login" element={<LoginPage />} />
+
+              {/* Protected Application Routes */}
+              <Route element={<SecurityRouteGuard />}>
+                <Route path="/" element={<MainLayout />}>
+                  <Route index element={<Navigate to="/dashboard" replace />} />
+                  <Route path="dashboard" element={<DashboardPage />} />
+                  <Route path="simulator" element={<SimulatorPage />} />
+                  <Route path="vehicles" element={<VehiclesPage />} />
+                  <Route path="clients" element={<ClientsPage />} />
+                  <Route path="reports" element={<ReportsPage />} />
+                  <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                </Route>
+              </Route>
+            </Routes>
           </BrowserRouter>
         </ServicesProvider>
-      </SecurityProvider>
+      </AuthProvider>
     </ToastProvider>
   );
 };

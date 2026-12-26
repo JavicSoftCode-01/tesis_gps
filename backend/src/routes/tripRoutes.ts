@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { startTrip, completeTrip } from '../controllers/tripController';
+import { requireAuth, requireCsrf } from '../middlewares/authMiddleware';
 
 const router = Router();
 
-router.post('/', startTrip);
-router.put('/:id/complete', completeTrip);
+router.post('/', requireAuth, requireCsrf, startTrip);
+router.put('/:id/complete', requireAuth, requireCsrf, completeTrip);
 
 export default router;

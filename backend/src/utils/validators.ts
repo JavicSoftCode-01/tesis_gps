@@ -1,17 +1,18 @@
-/**
- * Backend Validation Utilities
- * 
- * @author Backend Engineering Team
- * @description Validates Ecuadorian Module 10 identification, name constraints, phone format, and strict ANT Automobile License Plates.
- */
+import { z } from 'zod';
 
 export interface ValidationResult {
   isValid: boolean;
   error?: string;
 }
 
-export const validateEcuadorianCedula = (cedula: string): ValidationResult => {
-  const clean = cedula.trim();
+export const safeString = (val: unknown): string => {
+  if (typeof val === 'string') return val.trim();
+  if (val === null || val === undefined) return '';
+  return String(val).trim();
+};
+
+export const validateEcuadorianCedula = (rawInput: unknown): ValidationResult => {
+  const clean = safeString(rawInput);
 
   if (!/^\d{10}$/.test(clean)) {
     return {
@@ -59,8 +60,8 @@ export const validateEcuadorianCedula = (cedula: string): ValidationResult => {
   return { isValid: true };
 };
 
-export const validatePersonName = (name: string, fieldLabel: string = 'El nombre'): ValidationResult => {
-  const trimmed = name.trim();
+export const validatePersonName = (rawInput: unknown, fieldLabel: string = 'El nombre'): ValidationResult => {
+  const trimmed = safeString(rawInput);
 
   if (trimmed.length < 3) {
     return {
@@ -87,8 +88,8 @@ export const validatePersonName = (name: string, fieldLabel: string = 'El nombre
   return { isValid: true };
 };
 
-export const validatePhoneNumber = (phone: string): ValidationResult => {
-  const trimmed = phone.trim();
+export const validatePhoneNumber = (rawInput: unknown): ValidationResult => {
+  const trimmed = safeString(rawInput);
 
   if (!trimmed.startsWith('+593')) {
     return {
@@ -144,20 +145,17 @@ export const ECUADOR_PROVINCE_CODES: Record<string, string> = {
   J: 'Santo Domingo de los Tsáchilas',
 };
 
-/**
- * Validates an Ecuadorian vehicle license plate under strict ANT standards (automobiles only, 3 letters + 4 digits).
- */
-export const validateEcuadorianLicensePlate = (plate: string): ValidationResult => {
-  if (!plate || !plate.trim()) {
+export const validateEcuadorianLicensePlate = (rawInput: unknown): ValidationResult => {
+  const cleanPlate = safeString(rawInput).replace(/[\s-]/g, '').toUpperCase();
+
+  if (!cleanPlate) {
     return {
       isValid: false,
       error: 'La placa vehicular es obligatoria.',
     };
   }
 
-  const cleanPlate = plate.replace(/[\s-]/g, '').toUpperCase();
   const carRegex = /^[A-Z]{3}\d{4}$/;
-
   if (!carRegex.test(cleanPlate)) {
     return {
       isValid: false,
@@ -178,11 +176,44 @@ export const validateEcuadorianLicensePlate = (plate: string): ValidationResult 
   return { isValid: true };
 };
 
-/**
- * Formats clean characters into canonical ANT license plate format: ABC-1234.
- */
 export const formatEcuadorianLicensePlate = (plate: string): string => {
-  const clean = plate.replace(/[\s-]/g, '').toUpperCase();
+  const clean = safeString(plate).replace(/[\s-]/g, '').toUpperCase();
   if (clean.length <= 3) return clean;
   return `${clean.slice(0, 3)}-${clean.slice(3, 7)}`;
 };
+
+// Zod Schemas for Runtime Ingestion Validation
+export const createClientSchema = z.object({
+  national_id: z.string().refine((val) => validateEcuadorianCedula(val).isValid, {
+    message: 'Cédula de identidad ecuatoriana inválida (Módulo 10)',
+  }),
+  first_name: z.string().refine((val) => validatePersonName(val, 'El nombre').isValid, {
+    message: 'Nombre inválido (3-40 caracteres, solo letras)',
+  }),
+  last_name: z.string().refine((val) => validatePersonName(val, 'El apellido').isValid, {
+    message: 'Apellido inválido (3-40 caracteres, solo letras)',
+  }),
+  phone: z.string().refine((val) => validatePhoneNumber(val).isValid, {
+    message: 'Teléfono inválido. Formato requerido: +593 9X XXX XXXX',
+  }),
+});
+
+export const updateClientSchema = z.object({
+  first_name: z.string().refine((val) => validatePersonName(val, 'El nombre').isValid).optional(),
+  last_name: z.string().refine((val) => validatePersonName(val, 'El apellido').isValid).optional(),
+  phone: z.string().refine((val) => validatePhoneNumber(val).isValid).optional(),
+  is_active: z.boolean().optional(),
+});
+
+export const vehicleSchema = z.object({
+  license_plate: z.string().refine((val) => validateEcuadorianLicensePlate(val).isValid, {
+    message: 'Placa inválida bajo norma ANT Ecuador (ej. ABC-1234)',
+  }),
+  brand: z.string().trim().min(2, 'Marca requerida').max(50),
+  model: z.string().trim().min(1, 'Modelo requerido').max(50),
+  year: z.number().int().min(1980).max(new Date().getFullYear() + 1).optional(),
+  fuel_type: z.enum(['Gasolina', 'Diesel', 'Híbrido', 'Eléctrico', 'GLP']).default('Gasolina'),
+  status: z.enum(['AVAILABLE', 'RENTED', 'MAINTENANCE']).default('AVAILABLE'),
+});
+
+export const updateVehicleSchema = vehicleSchema.partial();

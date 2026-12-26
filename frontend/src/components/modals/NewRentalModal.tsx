@@ -137,7 +137,6 @@ export const NewRentalModal: React.FC<NewRentalModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const selectedDriver = drivers.find((d) => d.id === selectedDriverId);
-  const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId);
   const availableVehicles = vehicles.filter((v) => v.status === 'AVAILABLE');
   const suspensionInfo = selectedDriver ? getDriverSuspensionStatus(selectedDriver) : null;
   const isDriverBlocked = suspensionInfo?.isSuspended || false;
@@ -264,34 +263,11 @@ export const NewRentalModal: React.FC<NewRentalModalProps> = ({
       const realRental = await startRentalApi(selectedDriverId, selectedVehicleId);
       onRentalStarted(realRental);
       onClose();
-    } catch {
-      const simulatedRental: Rental = {
-        id: `rnt-${Date.now().toString().slice(-4)}`,
-        client_id: selectedDriverId,
-        vehicle_id: selectedVehicleId,
-        start_time: new Date().toISOString(),
-        status: 'ACTIVE',
-        client: selectedDriver
-          ? {
-              id: selectedDriver.id,
-              national_id: selectedDriver.national_id,
-              first_name: selectedDriver.full_name.split(' ')[0] || '',
-              last_name: selectedDriver.full_name.split(' ').slice(1).join(' ') || '',
-              phone: selectedDriver.phone || '',
-            }
-          : undefined,
-        vehicle: selectedVehicle
-          ? {
-              id: selectedVehicle.id,
-              license_plate: selectedVehicle.license_plate,
-              brand: selectedVehicle.brand,
-              model: selectedVehicle.model,
-              status: 'RENTED',
-            }
-          : undefined,
-      };
-      onRentalStarted(simulatedRental);
-      onClose();
+    } catch (err: unknown) {
+      console.error('[NewRentalModal] Error starting rental:', err);
+      const serverMsg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error
+        || 'No se pudo iniciar el contrato de alquiler. Verifique que el vehículo y conductor estén disponibles.';
+      alert(serverMsg);
     } finally {
       setLoading(false);
     }

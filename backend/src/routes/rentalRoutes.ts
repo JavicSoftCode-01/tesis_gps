@@ -1,22 +1,11 @@
-/**
- * Rental Routes
- * 
- * @author Backend Engineering Team
- * @description Route definitions for rental resources.
- */
-
 import { Router } from 'express';
 import { startRental, endRental, getActiveRentals } from '../controllers/rentalController';
+import { requireAuth, requireCsrf } from '../middlewares/authMiddleware';
 
 const router = Router();
 
-// GET /api/rentals/active - Retrieve all active rental sessions
-router.get('/active', getActiveRentals);
-
-// POST /api/rentals - Start a new rental session
-router.post('/', startRental);
-
-// POST /api/rentals/:id/complete - Complete rental and trigger ML risk evaluation
-router.post('/:id/complete', endRental);
+router.get('/active', requireAuth, getActiveRentals);
+router.post('/', requireAuth, requireCsrf, startRental);
+router.post('/:id/complete', requireAuth, requireCsrf, endRental);
 
 export default router;

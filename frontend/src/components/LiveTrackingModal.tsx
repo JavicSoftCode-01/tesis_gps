@@ -99,7 +99,7 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
     };
   }, [rental.id]);
 
-  const { isSimulating, speed, acceleration, currentLocation, packetsCount, isWarning, isDestinationReached, remainingDistance } = simState;
+  const { isSimulating, speed, acceleration, currentLocation, packetsCount, isWarning, isDestinationReached } = simState;
 
   // Toggle transmission (background persists when closing modal)
   const handleToggleSimulation = () => {
@@ -197,12 +197,9 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
         max_speed: response.summary?.max_speed || speed,
       });
       if (onRentalCompleted) onRentalCompleted(rental.id, response);
-    } catch {
-      setCompletionResult({
-        risk_level: speed > 80 ? 'Riesgo Alto' : 'Riesgo Bajo',
-        cluster_id: speed > 80 ? 1 : 2,
-        max_speed: speed,
-      });
+    } catch (err: unknown) {
+      console.error('[LiveTrackingModal] Error al finalizar contrato:', err);
+      alert('No se pudo finalizar el contrato en el servidor. Verifique la conexión o el estado de la telemetría.');
     } finally {
       setIsCompleting(false);
     }
@@ -445,6 +442,11 @@ export const LiveTrackingModal: React.FC<LiveTrackingModalProps> = ({
                   />
                 ))}
               </div>
+            </div>
+
+            {/* Legal OpenStreetMap Attribution Overlay */}
+            <div className="absolute bottom-2 right-2 bg-white/80 backdrop-blur-xs px-2 py-0.5 rounded text-[10px] text-slate-600 z-20 pointer-events-auto border border-slate-200">
+              © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline hover:text-blue-600">OpenStreetMap</a> contributors
             </div>
 
             {/* OSRM Route Polyline Layer */}

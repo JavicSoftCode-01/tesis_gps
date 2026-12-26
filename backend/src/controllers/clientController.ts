@@ -1,56 +1,40 @@
-/**
- * Client Management Controller
- * 
- * @author Backend Engineering Team
- * @description Manages client directory, registration, and forensic telemetry auditing
- * with mandatory Ecuadorian Module 10 validation.
- */
-
 import { Request, Response } from 'express';
-import { prisma } from '../config/database';
-import {
-  validateEcuadorianCedula,
-  validatePersonName,
-  validatePhoneNumber,
-} from '../utils/validators';
-
-interface CreateClientDTO {
-  national_id: string;
-  first_name: string;
-  last_name: string;
-  phone: string;
-}
+import prisma from '../config/database';
+import { createClientSchema, updateClientSchema, validateEcuadorianCedula } from '../utils/validators';
 
 export const getClients = async (_req: Request, res: Response): Promise<void> => {
   try {
     const clients = await prisma.client.findMany({
       where: { is_active: true },
       include: {
-        rentals: true,
+        rentals: {
+          select: {
+            id: true,
+            status: true,
+            risk_cluster: true,
+            risk_level: true,
+            risk_score: true,
+            start_time: true,
+            end_time: true,
+          },
+        },
       },
       orderBy: { created_at: 'desc' },
     });
 
-    // Ordenamiento por prioridad de riesgo: 1. Fiable -> 2. Advertencia (Medio) -> 3. Dado de baja (Alto)
     const sorted = [...clients].sort((a, b) => {
-      const getClientRiskWeight = (c: { rentals: Array<{ status: string; risk_score: number | null }> }) => {
-        const completed = c.rentals.filter((r: { status: string }) => r.status === 'COMPLETED');
-        if (completed.length === 0) return 1; // 1. Sin calificación de IA (Nuevos / primerizos) -> SIEMPRE PRIMERO
-        const highCount = completed.filter(
-          (r: { risk_score?: number | null }) =>
-            r.risk_score === 1 || (r.risk_score !== null && (r.risk_score || 0) >= 70)
-        ).length;
-        const medCount = completed.filter(
-          (r: { risk_score?: number | null }) =>
-            r.risk_score === 0 || (r.risk_score !== null && (r.risk_score || 0) >= 40 && (r.risk_score || 0) < 70)
-        ).length;
+      const getWeight = (c: typeof a) => {
+        const completed = c.rentals.filter((r) => r.status === 'COMPLETED');
+        if (completed.length === 0) return 1; // Nuevos primero
+        const hasHigh = completed.some((r) => r.risk_level === 'HIGH' || r.risk_cluster === 1);
+        const medCount = completed.filter((r) => r.risk_level === 'MEDIUM' || r.risk_cluster === 0).length;
 
-        if (highCount >= 1 || medCount >= 2) return 4; // 4. Dado de baja / Riesgo Alto -> ÚLTIMO
-        if (medCount === 1) return 3; // 3. Advertencia (Riesgo Medio)
-        return 2; // 2. Fiable evaluado por IA (Segundo)
+        if (hasHigh || medCount >= 2) return 4; // Dado de baja al final
+        if (medCount === 1) return 3; // Advertencia
+        return 2; // Fiable
       };
 
-      const diff = getClientRiskWeight(a) - getClientRiskWeight(b);
+      const diff = getWeight(a) - getWeight(b);
       if (diff !== 0) return diff;
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
@@ -60,15 +44,11 @@ export const getClients = async (_req: Request, res: Response): Promise<void> =>
       data: sorted,
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Error fetching clients';
-    res.status(500).json({ success: false, error: message });
+    console.error('[ClientController] Error fetching clients:', error);
+    res.status(500).json({ success: false, error: 'Error al consultar clientes.' });
   }
 };
 
-/**
- * Forensic search and audit of a driver's telemetry history by Ecuadorian national_id.
- * Query utilizes the @unique index on Client.national_id for optimal O(1) performance.
- */
 export const getClientAuditByNationalId = async (req: Request, res: Response): Promise<void> => {
   try {
     const rawCedula = req.params.nationalId;
@@ -79,14 +59,12 @@ export const getClientAuditByNationalId = async (req: Request, res: Response): P
       return;
     }
 
-    // Module 10 validation check
     const validation = validateEcuadorianCedula(nationalId);
     if (!validation.isValid) {
       res.status(400).json({ success: false, error: validation.error });
       return;
     }
 
-    // Direct indexed query on national_id
     const client = await prisma.client.findUnique({
       where: { national_id: nationalId.trim() },
       include: {
@@ -96,11 +74,14 @@ export const getClientAuditByNationalId = async (req: Request, res: Response): P
             trips: {
               include: {
                 telemetries: {
-                  take: 50,
-                  orderBy: { timestamp: 'desc' },
+                  select: {
+                    speed: true,
+                    acceleration: true,
+                    timestamp: true,
+                  },
                 },
-              }
-            }
+              },
+            },
           },
           orderBy: { start_time: 'desc' },
         },
@@ -119,48 +100,49 @@ export const getClientAuditByNationalId = async (req: Request, res: Response): P
     if (completedRentals.length === 0) {
       res.status(404).json({
         success: false,
-        error: `El conductor ${client.first_name} ${client.last_name} está registrado, pero aún no registra ningún contrato de alquiler finalizado con telemetría para auditar.`,
+        error: `El conductor ${client.first_name} ${client.last_name} no registra contratos de alquiler finalizados con telemetría.`,
       });
       return;
     }
 
-    // Compute aggregated metrics for each completed trip
-    const trips = completedRentals.map((r: any) => {
-        const allTelemetries = r.trips.flatMap((trip: any) => trip.telemetries);
-        const speeds = allTelemetries.map((t: any) => t.speed);
-        const maxSpeed = speeds.length > 0 ? Math.max(...speeds) : 0;
-        const avgSpeed = speeds.length > 0 ? Number((speeds.reduce((a: number, b: number) => a + b, 0) / speeds.length).toFixed(1)) : 0;
-        const hardBraking = allTelemetries.filter((t: any) => t.acceleration < -3.0).length;
-        const suddenAccel = allTelemetries.filter((t: any) => t.acceleration > 3.0).length;
+    const trips = completedRentals.map((r) => {
+      const allTelemetries = r.trips.flatMap((trip) => trip.telemetries);
+      const speeds = allTelemetries.map((t) => t.speed);
+      const maxSpeed = speeds.length > 0 ? Math.max(...speeds) : 0;
+      const avgSpeed = speeds.length > 0 ? Number((speeds.reduce((a, b) => a + b, 0) / speeds.length).toFixed(1)) : 0;
+      const hardBraking = allTelemetries.filter((t) => t.acceleration < -3.0).length;
+      const suddenAccel = allTelemetries.filter((t) => t.acceleration > 3.0).length;
 
-        const cluster = r.risk_score;
-        const riskLevel = cluster === 1 ? 'Riesgo Alto' : cluster === 0 ? 'Riesgo Medio' : 'Riesgo Bajo';
+      const riskLevelDisplay = r.risk_level === 'HIGH' ? 'Riesgo Alto' : r.risk_level === 'MEDIUM' ? 'Riesgo Medio' : 'Riesgo Bajo';
 
-        return {
-          id: r.id,
-          date: new Date(r.start_time).toLocaleString('es-EC', {
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-          }),
-          vehicle_name: r.vehicle ? `${r.vehicle.brand} ${r.vehicle.model}` : 'Vehículo no asignado',
-          license_plate: r.vehicle?.license_plate || 'N/A',
-          max_speed: maxSpeed,
-          avg_speed: avgSpeed,
-          hard_braking_count: hardBraking,
-          sudden_accel_count: suddenAccel,
-          trip_risk_level: riskLevel,
-        };
-      });
+      return {
+        id: r.id,
+        date: new Date(r.start_time).toLocaleString('es-EC', {
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        vehicle_name: r.vehicle ? `${r.vehicle.brand} ${r.vehicle.model}` : 'Vehículo no asignado',
+        license_plate: r.vehicle?.license_plate || 'N/A',
+        max_speed: maxSpeed,
+        avg_speed: avgSpeed,
+        hard_braking_count: hardBraking,
+        sudden_accel_count: suddenAccel,
+        trip_risk_level: riskLevelDisplay,
+        risk_score: r.risk_score ?? 0,
+      };
+    });
 
-    // Evaluate overall risk profile
     const highCount = trips.filter((t) => t.trip_risk_level === 'Riesgo Alto').length;
     const medCount = trips.filter((t) => t.trip_risk_level === 'Riesgo Medio').length;
 
     const overallRisk = highCount >= 1 ? 'Riesgo Alto' : medCount >= 2 ? 'Riesgo Medio' : medCount === 1 ? 'Riesgo Medio' : 'Riesgo Bajo';
-    const riskScore = highCount >= 1 ? 88 : medCount >= 2 ? 65 : medCount === 1 ? 45 : 18;
+    // Calculate authentic average risk score from historical trips
+    const avgScore = trips.length > 0
+      ? Number((trips.reduce((acc, t) => acc + (t.risk_score || 0), 0) / trips.length).toFixed(1))
+      : 0;
 
     res.status(200).json({
       success: true,
@@ -169,52 +151,34 @@ export const getClientAuditByNationalId = async (req: Request, res: Response): P
         full_name: `${client.first_name} ${client.last_name}`,
         phone: client.phone,
         overall_risk: overallRisk,
-        risk_score: riskScore,
+        risk_score: avgScore,
         total_trips: trips.length,
         trips,
       },
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Error auditing client';
-    res.status(500).json({ success: false, error: message });
+    console.error('[ClientController] Error auditing client:', error);
+    res.status(500).json({ success: false, error: 'Error al auditar conductor.' });
   }
 };
 
 export const createClient = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { national_id, first_name, last_name, phone } = req.body as CreateClientDTO;
-
-    // 1. Validate Ecuadorian Cedula (Module 10)
-    const cedulaCheck = validateEcuadorianCedula(national_id || '');
-    if (!cedulaCheck.isValid) {
-      res.status(400).json({ success: false, error: cedulaCheck.error });
+    const parsed = createClientSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: 'VALIDATION_ERROR',
+        details: parsed.error.issues.map((i) => i.message),
+      });
       return;
     }
 
-    // 2. Validate First Name (3 - 40 chars, alpha only)
-    const firstNameCheck = validatePersonName(first_name || '', 'El nombre');
-    if (!firstNameCheck.isValid) {
-      res.status(400).json({ success: false, error: firstNameCheck.error });
-      return;
-    }
+    const { national_id, first_name, last_name, phone } = parsed.data;
 
-    // 3. Validate Last Name (3 - 40 chars, alpha only)
-    const lastNameCheck = validatePersonName(last_name || '', 'El apellido');
-    if (!lastNameCheck.isValid) {
-      res.status(400).json({ success: false, error: lastNameCheck.error });
-      return;
-    }
-
-    // 4. Validate Phone Number (+593 format)
-    const phoneCheck = validatePhoneNumber(phone || '');
-    if (!phoneCheck.isValid) {
-      res.status(400).json({ success: false, error: phoneCheck.error });
-      return;
-    }
-
-    // 5. Check uniqueness of national_id
+    // Check uniqueness of national_id
     const existingCedula = await prisma.client.findUnique({
-      where: { national_id: national_id.trim() },
+      where: { national_id },
     });
 
     if (existingCedula && existingCedula.is_active) {
@@ -225,12 +189,12 @@ export const createClient = async (req: Request, res: Response): Promise<void> =
       return;
     }
 
-    // 6. Check uniqueness of phone number
+    // Check uniqueness of phone number
     const existingPhone = await prisma.client.findFirst({
-      where: { phone: phone.trim() },
+      where: { phone },
     });
 
-    if (existingPhone && existingPhone.is_active && existingPhone.national_id !== national_id.trim()) {
+    if (existingPhone && existingPhone.is_active && existingPhone.national_id !== national_id) {
       res.status(409).json({
         success: false,
         error: `Ya existe un conductor registrado con el teléfono ${phone}.`,
@@ -238,25 +202,25 @@ export const createClient = async (req: Request, res: Response): Promise<void> =
       return;
     }
 
-    // 7. Create or reactivate client record (Soft-delete recovery)
     let client;
     if (existingCedula && !existingCedula.is_active) {
       client = await prisma.client.update({
         where: { id: existingCedula.id },
         data: {
-          first_name: first_name.trim(),
-          last_name: last_name.trim(),
-          phone: phone.trim(),
+          first_name,
+          last_name,
+          phone,
           is_active: true,
+          deleted_at: null,
         },
       });
     } else {
       client = await prisma.client.create({
         data: {
-          national_id: national_id.trim(),
-          first_name: first_name.trim(),
-          last_name: last_name.trim(),
-          phone: phone.trim(),
+          national_id,
+          first_name,
+          last_name,
+          phone,
           is_active: true,
         },
       });
@@ -267,22 +231,18 @@ export const createClient = async (req: Request, res: Response): Promise<void> =
       data: client,
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Error creating client';
-    res.status(500).json({ success: false, error: message });
+    console.error('[ClientController] Error creating client:', error);
+    res.status(500).json({ success: false, error: 'Error al registrar conductor.' });
   }
 };
 
-/**
- * PUT /api/clients/:id
- * Updates client personal details (first_name, last_name, phone).
- */
 export const updateClient = async (req: Request, res: Response): Promise<void> => {
   try {
     const rawId = req.params.id;
     const clientId = Array.isArray(rawId) ? rawId[0] : rawId;
 
     if (!clientId) {
-      res.status(400).json({ success: false, error: 'Client ID is required.' });
+      res.status(400).json({ success: false, error: 'ID de conductor requerido.' });
       return;
     }
 
@@ -290,44 +250,32 @@ export const updateClient = async (req: Request, res: Response): Promise<void> =
       where: { id: clientId },
     });
 
-    if (!existing || !existing.is_active) {
+    if (!existing) {
       res.status(404).json({ success: false, error: 'Conductor no encontrado.' });
       return;
     }
 
-    const { first_name, last_name, phone } = req.body;
-
-    if (first_name) {
-      const check = validatePersonName(first_name, 'El nombre');
-      if (!check.isValid) {
-        res.status(400).json({ success: false, error: check.error });
-        return;
-      }
+    const parsed = updateClientSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: 'VALIDATION_ERROR',
+        details: parsed.error.issues.map((i) => i.message),
+      });
+      return;
     }
 
-    if (last_name) {
-      const check = validatePersonName(last_name, 'El apellido');
-      if (!check.isValid) {
-        res.status(400).json({ success: false, error: check.error });
-        return;
-      }
-    }
+    const { first_name, last_name, phone, is_active } = parsed.data;
 
-    if (phone && phone.trim() !== existing.phone) {
-      const phoneCheck = validatePhoneNumber(phone);
-      if (!phoneCheck.isValid) {
-        res.status(400).json({ success: false, error: phoneCheck.error });
-        return;
-      }
-
+    if (phone && phone !== existing.phone) {
       const duplicatePhone = await prisma.client.findFirst({
-        where: { phone: phone.trim() },
+        where: { phone, is_active: true },
       });
 
       if (duplicatePhone && duplicatePhone.id !== clientId) {
         res.status(409).json({
           success: false,
-          error: `Ya existe otro conductor registrado con el teléfono ${phone}.`,
+          error: `Ya existe otro conductor activo registrado con el teléfono ${phone}.`,
         });
         return;
       }
@@ -336,9 +284,10 @@ export const updateClient = async (req: Request, res: Response): Promise<void> =
     const updated = await prisma.client.update({
       where: { id: clientId },
       data: {
-        first_name: first_name ? first_name.trim() : undefined,
-        last_name: last_name ? last_name.trim() : undefined,
-        phone: phone ? phone.trim() : undefined,
+        first_name: first_name ?? undefined,
+        last_name: last_name ?? undefined,
+        phone: phone ?? undefined,
+        is_active: is_active ?? undefined,
       },
     });
 
@@ -347,22 +296,18 @@ export const updateClient = async (req: Request, res: Response): Promise<void> =
       data: updated,
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Error updating client';
-    res.status(500).json({ success: false, error: message });
+    console.error('[ClientController] Error updating client:', error);
+    res.status(500).json({ success: false, error: 'Error al actualizar conductor.' });
   }
 };
 
-/**
- * DELETE /api/clients/:id
- * Retires a client from the active directory.
- */
 export const deleteClient = async (req: Request, res: Response): Promise<void> => {
   try {
     const rawId = req.params.id;
     const clientId = Array.isArray(rawId) ? rawId[0] : rawId;
 
     if (!clientId) {
-      res.status(400).json({ success: false, error: 'Client ID is required.' });
+      res.status(400).json({ success: false, error: 'ID de conductor requerido.' });
       return;
     }
 
@@ -372,7 +317,7 @@ export const deleteClient = async (req: Request, res: Response): Promise<void> =
     });
 
     if (!client || !client.is_active) {
-      res.status(404).json({ success: false, error: 'Conductor no encontrado.' });
+      res.status(404).json({ success: false, error: 'Conductor no encontrado o ya inactivo.' });
       return;
     }
 
@@ -386,7 +331,7 @@ export const deleteClient = async (req: Request, res: Response): Promise<void> =
 
     await prisma.client.update({
       where: { id: clientId },
-      data: { is_active: false },
+      data: { is_active: false, deleted_at: new Date() },
     });
 
     res.status(200).json({
@@ -394,7 +339,7 @@ export const deleteClient = async (req: Request, res: Response): Promise<void> =
       message: `Conductor ${client.first_name} ${client.last_name} dado de baja satisfactoriamente.`,
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Error deleting client';
-    res.status(500).json({ success: false, error: message });
+    console.error('[ClientController] Error deleting client:', error);
+    res.status(500).json({ success: false, error: 'Error al dar de baja conductor.' });
   }
 };
