@@ -75,7 +75,7 @@ Desarrollar una plataforma integral de telemetría vehicular distribuida en tiem
 - **Suspensión Automatizada de Conductores**: Diseñar un motor de reglas de negocio en base de datos que analice el histórico acumulado de viajes de cada conductor y aplique la baja automática del perfil ante infracciones graves ($\ge 1$ viaje de Alto Riesgo o $\ge 2$ viajes de Riesgo Medio).
 - **Capa de Seguridad Empresarial Zero-Trust**: Construir un Web Application Firewall (WAF) perimetral contra inyecciones SQL/XSS/Command Injection, protección Anti-CSRF criptográfica basada en HMAC-SHA256, cifrado simétrico AES-256-GCM para payloads sensibles y tokens dinámicos de 256 caracteres para rutas sin identificadores hardcodeados.
 - **Validación de Dominio Ecuatoriano**: Desarrollar verificadores algorítmicos para documentos de identidad (algoritmo Módulo 10 del Registro Civil de Ecuador), placas vehiculares oficiales según la normativa de la ANT y teléfonos celulares (+593).
-- **Auditoría Forense Integral**: Proveer trazabilidad de cada segundo de viaje mediante persistencia relacional en SQLite, cálculo de distancias ortodrómicas por fórmula de Haversine y visualización de anomalías de aceleración longitudinal.
+- **Auditoría Forense Integral**: Proveer trazabilidad de cada segundo de viaje mediante persistencia relacional en PostgreSQL, cálculo de distancias ortodrómicas por fórmula de Haversine y visualización de anomalías de aceleración longitudinal.
 
 ---
 
@@ -186,7 +186,7 @@ Para el diseño, desarrollo e implementación de la plataforma distribuida **Fle
 | **Express** | 5.2.1 | Framework HTTP REST | Middleware pipeline flexible para seguridad perimetral (WAF, headers HSTS) y controllers REST. |
 | **TypeScript** | 7.0.2 | Lenguaje servidor | Coherencia de tipos de extremo a extremo (E2E) compartida con la capa de presentación. |
 | **Prisma ORM** | 6.19.3 | Capa de persistencia (ORM) | Generador de consultas SQL parametrizadas type-safe, eliminando por diseño la inyección SQL. |
-| **SQLite** | 3.x | Motor de base de datos relacional | Persistencia embebida ACID sin dependencias externas, ideal para despliegues locales y portabilidad. |
+| **PostgreSQL** | 16+ | Motor de base de datos relacional | Persistencia relacional ACID robusta con índices avanzados, concurrencia transaccional y compatibilidad nativa con Prisma ORM. |
 | **Socket.IO Server** | 4.8.3 | Gateway de telemetría WebSocket | Manejo concurrente de streams GPS, broadcast a salas de monitoreo y sincronización de estado. |
 | **crypto** (Node.js) | Nativo | Módulo criptográfico | Implementación de primitivas de seguridad: firmas HMAC-SHA256 y cifrado autenticado AES-256-GCM. |
 
@@ -287,7 +287,7 @@ El sector de alquiler y gestión de flotas vehiculares en Ecuador y Latinoaméri
 ### 7.2 Viabilidad Técnica y Económica del Proyecto
 
 - **Viabilidad Técnica**: Plenamente demostrada mediante la articulación de microservicios concurrentes con comunicación WebSocket sobre protocolos TCP estándar, soportando hasta 1,000 conexiones concurrentes por nodo sin degradación de latencia.
-- **Viabilidad Económica**: El desarrollo sobre tecnologías Open Source (Node.js, React, Python, FastAPI, SQLite) reduce a cero los costos de licenciamiento de software comercial privativo.
+- **Viabilidad Económica**: El desarrollo sobre tecnologías Open Source (Node.js, React, Python, FastAPI, PostgreSQL) reduce a cero los costos de licenciamiento de software comercial privativo.
 - **Retorno de Inversión (ROI)**: La capacidad de inhabilitar inmediatamente al 5% de conductores que causan el 80% de los daños mecánicos permite una amortización operativa en menos de 90 días de implementación activa.
 
 ---
@@ -354,7 +354,7 @@ A continuación se detallan las Historias de Usuario bajo el formato estandariza
 | **Descripción** | Como operador de tráfico, quiero visualizar el desplazamiento en vivo del vehículo sobre el mapa cartográfico, observando su velocidad actual, aceleración instantánea y estado de la ruta para supervisar el viaje en tiempo real. |
 | **Precondición** | Debe existir un contrato de alquiler activo (`status: ACTIVE`). El gateway WebSocket debe estar conectado en el puerto 4000. |
 | **Secuencia Normal** | 1. El operador localiza el vehículo en el Dashboard y presiona "Ver Ruta en Vivo".<br/>2. Se abre el modal `LiveTrackingModal` conectándose al socket de la unidad.<br/>3. El mapa renderiza la base fija de garage, la polilínea azul de la ruta y el marcador móvil del auto.<br/>4. El sistema actualiza cada 2 segundos las métricas: velocidad, aceleración y waypoint actual.<br/>5. Al arribar a destino, el vehículo desacelera progresivamente hasta llegar a 0 km/h. |
-| **Postcondición** | Cada paquete telemático queda auditado y persistido en la base de datos SQLite. |
+| **Postcondición** | Cada paquete telemático queda auditado y persistido en la base de datos PostgreSQL. |
 | **Excepciones** | • Si se pierde la conexión de red, el socket reintenta reconexión automáticamente mostrando un indicador ámbar de reconexión. |
 | **Rendimiento** | Renderizado fluido a 60 FPS con latencia de paquete inferior a $100\text{ ms}$. |
 | **Estabilidad** | Alta (aislamiento de salas WebSocket mediante `socket.join(rentalId)`). |
@@ -594,7 +594,7 @@ La gestión del ciclo de vida del proyecto adoptó las mejores prácticas del **
 ### 15.2 Planificación
 - **Declaración del Alcance**: Construcción de una solución full-stack desacoplada compuesta por Frontend React, Backend Express y Microservicio ML FastAPI, con integración de Google Maps, WebSocket y base de datos relacional.
 - **Estructura de Desglose del Trabajo (EDT / WBS)**:
-  $$\text{FleetTrack GPS} \longrightarrow \begin{cases} \text{1. Capa Cliente (Frontend React)} \\ \text{2. Capa Servidora (API Express + Socket.IO)} \\ \text{3. Capa Analítica (FastAPI + K-Means)} \\ \text{4. Capa de Datos (Prisma ORM + SQLite)} \\ \text{5. Seguridad Perimetral (WAF + Crypto)} \end{cases}$$
+  $$\text{FleetTrack GPS} \longrightarrow \begin{cases} \text{1. Capa Cliente (Frontend React)} \\ \text{2. Capa Servidora (API Express + Socket.IO)} \\ \text{3. Capa Analítica (FastAPI + K-Means)} \\ \text{4. Capa de Datos (Prisma ORM + PostgreSQL)} \\ \text{5. Seguridad Perimetral (WAF + Crypto)} \end{cases}$$
 - **Factores Críticos de Éxito**:
   - Inferencia de riesgo en $<30\text{ ms}$.
   - Latencia WebSocket $<100\text{ ms}$ a 60 FPS visuales.
@@ -733,7 +733,7 @@ FleetTrack implementa una **arquitectura de microservicios con tres capas indepe
 │                             │                                       │
 │  ┌──────────────────────────┴────────────────────────────────────┐  │
 │  │              Capa de Datos (Repository Pattern)               │  │
-│  │  Prisma ORM 6.19 → SQLite (dev.db)                           │  │
+│  │  Prisma ORM 6.19 → PostgreSQL (gps_db)                       │  │
 │  └───────────────────────────────────────────────────────────────┘  │
 └──────────────────────────────────────────────────────────────────────┘
               │
@@ -780,13 +780,12 @@ tesis_gps/
 ├── README.md                      # ← Este documento
 │
 ├── backend/                       # Servidor API REST + WebSocket (Puerto 4000)
-│   ├── .env                       # DATABASE_URL, ROUTE_SECRET_KEY
+│   ├── .env.example               # Plantilla de variables de entorno (PostgreSQL, secretos)
 │   ├── package.json               # Dependencias Node.js
 │   ├── tsconfig.json              # Configuración TypeScript
 │   ├── prisma/
-│   │   ├── schema.prisma          # Esquema de base de datos (5 modelos)
-│   │   ├── migrations/            # Historial de migraciones Prisma
-│   │   └── dev.db                 # Base de datos SQLite (producción local)
+│   │   ├── schema.prisma          # Esquema de base de datos PostgreSQL (8 modelos)
+│   │   └── migrations/            # Historial de migraciones legacy (usar `prisma db push` en BD nueva)
 │   ├── src/
 │   │   ├── index.ts               # Entry point: Express + Socket.IO + Routes
 │   │   ├── config/
@@ -819,7 +818,7 @@ tesis_gps/
 │       └── security.test.ts           # Tests de seguridad WAF
 │
 ├── frontend/                      # SPA React (Puerto 5173)
-│   ├── .env.example               # VITE_GOOGLE_MAPS_API_KEY
+│   ├── .env.example               # VITE_API_URL, VITE_SOCKET_URL
 │   ├── package.json               # Dependencias React
 │   ├── vite.config.js             # Configuración de Vite
 │   ├── index.html                 # Entry HTML
@@ -975,10 +974,10 @@ interface TelemetryPayload {
 
 ### 18.1 Motor de Base de Datos
 
-- **SGBD**: SQLite (embebido, sin servidor externo)
+- **SGBD**: PostgreSQL 16+ (base de datos `gps_db`)
 - **ORM**: Prisma 6.19.3 con type-safety completo en TypeScript
-- **Archivo**: `backend/prisma/dev.db`
-- **Migraciones**: Gestionadas por `prisma migrate dev`
+- **Modelos**: `operators`, `sessions`, `audit_logs`, `clients`, `vehicles`, `rentals`, `trips`, `telemetries`
+- **Sincronización de esquema (BD nueva)**: `npx prisma generate` + `npx prisma db push` (la migración histórica en `prisma/migrations/` contiene DDL legacy de SQLite y no debe aplicarse con `migrate deploy` sobre PostgreSQL)
 
 ### 5.2 Diagrama Entidad-Relación
 
@@ -1566,7 +1565,7 @@ Esto garantiza que el vehículo **nunca vuela en diagonal** sino que sigue estri
 
 #### 21.1.1 Generación y Viaje Completo de Telemetría (Socket.IO → WAF → Prisma)
 
-Desde que el operador presiona `+5 km/h` hasta que el dato se persiste en SQLite y se refleja en el mapa:
+Desde que el operador presiona `+5 km/h` hasta que el dato se persiste en PostgreSQL y se refleja en el mapa:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────┐
@@ -1612,7 +1611,7 @@ Desde que el operador presiona `+5 km/h` hasta que el dato se persiste en SQLite
                                        │ Prisma ORM (consulta parametrizada)
                                        ▼
 ┌─────────────────────────────────────────────────────────────────────────────────┐
-│ FASE 4: PERSISTENCIA (Backend — telemetryRepository.ts → SQLite)               │
+│ FASE 4: PERSISTENCIA (Backend — telemetryRepository.ts → PostgreSQL)           │
 │                                                                                 │
 │  prisma.telemetry.create({                                                     │
 │    data: {                                                                      │
@@ -1717,10 +1716,15 @@ $ cd frontend && npm run dev
 
 ##### Terminal 3 — Microservicio K-Means AI (Puerto 8000)
 ```bash
-$ cd machine_learning && .\venv\Scripts\uvicorn.exe main:app --reload --port 8000
+# Windows PowerShell
+cd machine_learning
+.\venv\Scripts\uvicorn.exe main:app --reload --port 8000
 
-[Lifespan] Loading KMeans model and StandardScaler into memory...
-[Lifespan] Artifacts loaded successfully. Microservice ready.
+# Linux / macOS
+cd machine_learning && ./venv/bin/uvicorn main:app --reload --port 8000
+
+[Lifespan] Loading models and deterministic metadata...
+[Lifespan] Microservice ready for inference.
 INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
 INFO:     Started reloader process [PID] using StatReload
 ```
@@ -1738,20 +1742,22 @@ Cada vez que un paquete de telemetría se recibe vía WebSocket, el backend emit
 
 #### 21.2.3 Health Check Cruzado Automático (:4000, :5173, :8000)
 
-El backend verifica el estado del microservicio ML y la base de datos **cada 2 segundos** y emite el resultado vía WebSocket a todos los clientes conectados:
+El backend verifica el estado del microservicio ML y la base de datos **cada 5 segundos** y emite el resultado vía WebSocket a todos los clientes conectados:
 
 ```typescript
 // Broadcast periódico (index.ts)
 setInterval(async () => {
-  const health = await getSystemHealth();  // Verifica ML(:8000) + DB
-  io.emit('services_status_update', health);
-}, 2000);
+  if (io.engine.clientsCount > 0) {
+    const health = await getSystemHealth();  // Verifica ML(:8000) + PostgreSQL
+    io.emit('services_status_update', health);
+  }
+}, 5000);
 ```
 
 El frontend renderiza indicadores visuales de estado:
 - 🟢 **WebSocket Online** — `Gateway Satelital Online (:4000)`
 - 🟢 **K-Means AI Online** — `Motor IA K-Means (:8000)`
-- 🟢 **Base de Datos** — Conexión SQLite activa
+- 🟢 **Base de Datos** — Conexión PostgreSQL activa
 - 🔴 — Servicio inaccesible (degradación graceful)
 
 ---
@@ -1949,47 +1955,95 @@ La página de auditoría implementa una lógica inteligente de persistencia:
 
 ---
 
-## 22. Guía de Instalación y Despliegue
+## 22. Guía de Instalación y Despliegue (Desde Cero)
 
 ### 22.1 Requisitos Previos del Sistema
 
-Para el despliegue local o en servidor de producción de los 3 microservicios concurrentes, se requieren las siguientes dependencias mínimas de software:
+Para levantar los 3 microservicios en una máquina nueva se requieren:
 
-- **Node.js**: v18.16.0 o superior (recomendado v20.x LTS)
-- **npm**: v9.5.0 o superior
-- **Python**: v3.10.x o superior (con soporte para entornos virtuales `venv`)
-- **Git**: v2.30.0 o superior
-- **Google Maps JavaScript API Key**: Con los servicios Maps JavaScript API y Places API habilitados (opcional si se utiliza el simulador cinemático integrado).
+- **Node.js**: v20.x LTS o superior (incluye `npm` v10+)
+- **PostgreSQL**: v16 o superior (en ejecución en `localhost:5432`)
+- **Python**: v3.10 o superior (con soporte para `venv`)
+- **Git**: v2.30 o superior
 
-### 22.2 Clonación y Configuración del Repositorio
+### 22.2 Clonación del Repositorio
 
 ```bash
 git clone https://github.com/JavicSoftCode-01/tesis_gps.git
 cd tesis_gps
 ```
 
-### 22.3 Configuración de Variables de Entorno (.env)
+### 22.3 Creación de la Base de Datos PostgreSQL
 
-#### Backend (`backend/.env`)
-```env
-PORT=4000
-DATABASE_URL="file:./dev.db"
-ML_SERVICE_URL="http://localhost:8000"
-CORS_ORIGIN="http://localhost:5173"
-NODE_ENV="development"
-SECURITY_MASTER_SECRET="fleettrack_ultra_secure_zero_trust_master_key_2026"
+Conéctese a PostgreSQL (por ejemplo con `psql` o pgAdmin) y cree la base de datos `gps_db`:
+
+```sql
+CREATE DATABASE gps_db;
 ```
 
-#### Frontend (`frontend/.env`)
-```env
-VITE_API_URL="http://localhost:4000"
-VITE_WS_URL="http://localhost:4000"
-VITE_GOOGLE_MAPS_API_KEY="AIzaSy..."
+Ejemplo por línea de comandos:
+
+```bash
+# Linux / macOS / Windows (si psql está en PATH)
+psql -U postgres -c "CREATE DATABASE gps_db;"
 ```
 
-### 22.4 Instalación de Dependencias en los 3 Microservicios
+### 22.4 Configuración de Variables de Entorno (`.env`)
 
-#### Backend (Node.js + Express)
+Copie cada plantilla `.env.example` a `.env` en los 3 servicios y reemplace los valores placeholder por sus credenciales reales:
+
+```powershell
+# Windows PowerShell
+Copy-Item backend\.env.example backend\.env
+Copy-Item frontend\.env.example frontend\.env
+Copy-Item machine_learning\.env.example machine_learning\.env
+```
+
+```bash
+# Linux / macOS (bash)
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
+cp machine_learning/.env.example machine_learning/.env
+```
+
+#### Variables de `backend/.env`
+
+| Variable | Ejemplo / Default | Descripción |
+|---|---|---|
+| `NODE_ENV` | `"development"` | Entorno de ejecución (`development` / `production`). |
+| `PORT` | `4000` | Puerto HTTP y WebSocket del backend. |
+| `DATABASE_URL` | `"postgresql://postgres:TU_PASSWORD@localhost:5432/gps_db?schema=public"` | Cadena de conexión PostgreSQL utilizada por Prisma. |
+| `FRONTEND_URL` | `"http://localhost:5173"` | Origen permitido en CORS y Socket.IO. |
+| `ML_SERVICE_URL` | `"http://127.0.0.1:8000/api/predict-risk"` | Endpoint de inferencia K-Means. |
+| `KMEANS_API_URL` | `"http://127.0.0.1:8000"` | URL base del microservicio ML (el backend agrega `/health`). |
+| `SESSION_SECRET` | `"<generar-32-bytes-aleatorios>"` | Secreto reservado para gestión de sesiones. |
+| `INTERNAL_ML_TOKEN` | `"<generar-token-compartido>"` | Token compartido (`X-Internal-Token`). Debe coincidir con `machine_learning/.env`. |
+| `CSRF_SECRET` | `"<generar-32-bytes-aleatorios>"` | Secreto HMAC-SHA256 para tokens Anti-CSRF ligados a sesión. |
+| `ROUTE_SECRET_KEY` | `"<generar-32-bytes-aleatorios>"` | Secreto maestro para tokens de ruta y cifrado AES-256-GCM. |
+
+#### Variables de `frontend/.env`
+
+| Variable | Ejemplo / Default | Descripción |
+|---|---|---|
+| `VITE_API_URL` | `"http://localhost:4000/api"` | URL base de la API REST del backend. |
+| `VITE_SOCKET_URL` | `"http://localhost:4000"` | URL del servidor Socket.IO para telemetría en tiempo real. |
+
+#### Variables de `machine_learning/.env`
+
+| Variable | Ejemplo / Default | Descripción |
+|---|---|---|
+| `HOST` | `"127.0.0.1"` | Host de escucha del microservicio FastAPI. |
+| `PORT` | `8000` | Puerto del microservicio FastAPI. |
+| `MODEL_PATH` | `"models/kmeans_model.joblib"` | Ruta al modelo K-Means serializado. |
+| `SCALER_PATH` | `"models/scaler.joblib"` | Ruta al `StandardScaler` serializado. |
+| `METADATA_PATH` | `"models/model_metadata.json"` | Ruta a los metadatos y mapeo determinista de clusters. |
+| `INTERNAL_ML_TOKEN` | `"<mismo-token-que-backend>"` | Token interno validado en el header `X-Internal-Token`. |
+
+> **Nota importante**: Si cambia `INTERNAL_ML_TOKEN` en `backend/.env`, exporte el mismo valor en el entorno antes de iniciar `uvicorn` (o cárguelo desde `machine_learning/.env`), ya que `main.py` lee `os.getenv("INTERNAL_ML_TOKEN", ...)` directamente desde el entorno del proceso.
+
+### 22.5 Instalación de Dependencias en los 3 Microservicios
+
+#### Backend (Node.js + Express + Prisma)
 ```bash
 cd backend
 npm install
@@ -2002,86 +2056,126 @@ npm install
 ```
 
 #### Machine Learning (Python + FastAPI)
-```bash
-cd ../machine_learning
-# Crear y activar entorno virtual
+
+```powershell
+# Windows PowerShell
+cd ..\machine_learning
 python -m venv venv
-
-# En Windows PowerShell:
 .\venv\Scripts\Activate.ps1
-
-# En Linux / macOS:
-# source venv/bin/activate
-
-# Instalar dependencias científicas
 pip install -r requirements.txt
 ```
 
-### 22.5 Inicialización de Base de Datos y Migraciones Prisma
-
 ```bash
-cd ../backend
-npx prisma migrate dev --name init_fleettrack
-npx prisma generate
-```
-
-### 22.6 Entrenamiento y Exportación de Artefactos de IA (K-Means)
-
-Antes de levantar el microservicio de inferencia, se deben generar los artefactos serializados `kmeans_model.joblib` y `scaler.joblib`:
-
-```bash
+# Linux / macOS (bash)
 cd ../machine_learning
-python train_model.py
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
 ```
 
-*Salida esperada en consola:*
-```
-[INFO] Generating synthetic vehicular telemetry dataset (1500 records)...
-[INFO] Features normalized with StandardScaler.
-[INFO] Fitting KMeans(n_clusters=3, random_state=42, n_init=10)...
-[INFO] Cluster 0 -> Riesgo Medio | Cluster 1 -> Riesgo Alto | Cluster 2 -> Riesgo Bajo
-[INFO] Exporting artifacts: kmeans_model.joblib & scaler.joblib...
-[SUCCESS] AI pipeline ready for real-time inference.
+### 22.6 Inicialización del Esquema PostgreSQL con Prisma
+
+```bash
+cd backend
+npx prisma generate
+npx prisma db push
 ```
 
-### 22.7 Despliegue y Ejecución Concurrente de los 3 Servidores
+> **Por qué `db push` y no `migrate deploy`**: La carpeta `backend/prisma/migrations/20260903233541_add_trip_model/` conserva DDL histórico de SQLite (`DATETIME`, `REAL`). Para cualquier instalación nueva sobre PostgreSQL utilice `npx prisma generate` seguido de `npx prisma db push`, que sincroniza las 8 tablas de `backend/prisma/schema.prisma` directamente en `gps_db`.
 
-Abra tres terminales independientes y ejecute los servicios en el siguiente orden:
+#### Credenciales Iniciales de Administrador (Seed Automático)
 
-#### Terminal 1: Backend & WebSocket Gateway
+Al iniciar el backend por primera vez, `AuthService.seedDefaultAdmin()` crea automáticamente (si no existen):
+
+- **Operador Admin**: `admin@fleettrack.com`
+- **Contraseña inicial**: `Admin123456!`
+- **Datos de demostración**: 3 vehículos (`GBA-1234`, `PBC-5678`, `TBD-9012`) y 2 conductores de prueba si las tablas están vacías.
+
+> **Advertencia de seguridad**: Estas credenciales son únicamente para desarrollo local y evaluación. **Cambie la contraseña del administrador antes de exponer el sistema en staging o producción** y nunca reutilice secretos de `.env.example`.
+
+### 22.7 Entrenamiento y Exportación de Artefactos de IA (K-Means)
+
+El repositorio ya incluye los artefactos entrenados en `machine_learning/models/`. Si desea regenerar el dataset sintético y reentrenar el modelo desde cero (5,000 registros):
+
+```powershell
+# Windows PowerShell
+cd machine_learning
+.\venv\Scripts\python.exe generate_data.py
+.\venv\Scripts\python.exe train_model.py
+```
+
+```bash
+# Linux / macOS (bash)
+cd machine_learning
+./venv/bin/python generate_data.py
+./venv/bin/python train_model.py
+```
+
+*Salida esperada (resumen):*
+```
+[1/5] Cargando dataset de telemetría (.../data/simulated_telemetry.csv)...
+[2/5] Ajustando StandardScaler sobre 5000 registros...
+[3/5] Entrenando KMeans (k=3, random_state=42)...
+[4/5] Evaluando métricas científicas de clustering...
+  -> Silhouette Score:        0.4884
+  -> Davies-Bouldin Index:    0.8352
+  -> Calinski-Harabasz Score: 7888.31
+[5/5] Serializando artefactos del modelo y metadatos...
+[OK] Entrenamiento finalizado exitosamente.
+```
+
+### 22.8 Arranque Concurrente de los 3 Servidores
+
+Abra tres terminales independientes:
+
+#### Terminal 1 — Backend API & WebSocket Gateway (`:4000`)
 ```bash
 cd backend
 npm run dev
-# Disponible en: http://localhost:4000 (REST & WS)
+# Disponible en: http://localhost:4000 (REST & Socket.IO)
 ```
 
-#### Terminal 2: Microservicio de Machine Learning
-```bash
+#### Terminal 2 — Microservicio de Machine Learning (`:8000`)
+```powershell
+# Windows PowerShell
 cd machine_learning
 .\venv\Scripts\uvicorn.exe main:app --reload --port 8000
-# Disponible en: http://127.0.0.1:8000 (Docs: http://127.0.0.1:8000/docs)
 ```
 
-#### Terminal 3: Frontend SPA
+```bash
+# Linux / macOS (bash)
+cd machine_learning
+./venv/bin/uvicorn main:app --reload --port 8000
+```
+*Documentación OpenAPI interactiva*: `http://127.0.0.1:8000/docs`
+
+#### Terminal 3 — Frontend SPA (`:5173`)
 ```bash
 cd frontend
 npm run dev
 # Disponible en: http://localhost:5173
 ```
 
-### 22.8 Verificación de Estado y Healthcheck E2E
+### 22.9 Verificación de Estado y Healthcheck E2E
 
-Una vez levantados los 3 servidores, valide su conectividad ejecutando en terminal:
+Con los 3 servidores levantados, verifique conectividad:
 
 ```bash
 # 1. Healthcheck Backend
-curl http://localhost:4000/api/security/handshake
+curl http://localhost:4000/health
 
 # 2. Healthcheck Machine Learning Service
 curl http://127.0.0.1:8000/health
 
 # 3. Healthcheck Frontend SPA
 curl -I http://localhost:5173
+```
+
+Para compilar builds de producción:
+
+```bash
+npm --prefix backend run build
+npm --prefix frontend run build
 ```
 
 ---
@@ -2143,7 +2237,7 @@ La arquitectura está diseñada para que reemplazar el simulador por un GPS real
 ┌──────────────────────────────────────────────┐
 │  Backend: processTelemetryUpdate(data)        │
 │  → Valida payload                            │
-│  → Persiste en SQLite                        │
+│  → Persiste en PostgreSQL                    │
 │  → Broadcast vía WebSocket                   │
 │                                              │
 │  El backend NO sabe si el dato es simulado   │
